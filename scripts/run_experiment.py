@@ -725,12 +725,12 @@ def _print_metrics(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Single official experiment entry point for the rebuilt PowerForecast skeleton. "
-            "Synthetic/demo runs always carry synthetic=true and research_result=false."
+            "PowerForecast 15-minute backend: fixed input schema by default; "
+            "explicit historical experiment configurations remain available."
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--config", default="configs/base.yaml", help="experiment configuration YAML")
+    parser.add_argument("--config", default="configs/experiments/standard_power.yaml", help="experiment configuration YAML")
     parser.add_argument("--protocol", default=None, help="optional protocol YAML overriding the config")
     parser.add_argument(
         "--horizon",
@@ -751,7 +751,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=None, help="random seed")
     parser.add_argument("--output", default=None, help="root directory for new run directories")
     parser.add_argument("--list-models", action="store_true", help="print the model registry and exit")
-    parser.add_argument("--results", default=None, help="display saved AcmeTrace comparison: run path or latest")
+    parser.add_argument("--results", default=None, help="display saved MAPE comparisons: run path or latest")
     parser.add_argument("--gpu-bundle", default=None, help="returned GPU model bundle for power_engineering configs")
     return parser
 
@@ -760,6 +760,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.list_models:
+        print("standard backend default: Chronos-2 + TiRex-2 historical-power mean; optional GPU/CPU/memory corrections")
+        print("historical research registries:")
         print("implemented:")
         for name in implemented_models():
             print(f"  - {name}")
@@ -773,6 +775,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         if args.results:
+            from scripts.standard_power import latest_run as standard_latest
+            try:
+                candidate = standard_latest(args.output or "results/runs") if args.results == "latest" else resolve_path(args.results)
+                if __import__("json").loads((candidate / "manifest.json").read_text(encoding="utf-8")).get("experiment_type") == "standard_power":
+                    from src.standardized.pipeline import print_results
+                    print_results(candidate)
+                    return 0
+            except (ContractError, FileNotFoundError):
+                pass
             from scripts.power_engineering import latest_run
             try:
                 candidate = latest_run(args.output or "results/runs") if args.results == "latest" else resolve_path(args.results)
@@ -791,6 +802,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             print_results(resolve_results(args.results, args.output or "results/runs"))
             return 0
         config = load_experiment_config(args.config)
+        if config.get("experiment_type") == "standard_power":
+            from src.standardized.pipeline import run_standard
+            if any((args.demo, args.model, args.protocol, args.origins, args.context_points, args.horizon,
+                    args.phase, args.run_dir, args.frozen_run, args.gpu_bundle)):
+                raise ExperimentError("Standard backend geometry/models are configured in YAML; old GPU intermediates are not standard deploy bundles")
+            if args.output:
+                config["output_root"] = args.output
+            if args.seed is not None:
+                config["seed"] = args.seed
+            run_standard(config)
+            return 0
         if config.get("experiment_type") == "power_engineering":
             from src.forecasting.pipeline import run_engineering
             if any((args.demo, args.model, args.protocol, args.origins, args.context_points, args.horizon, args.phase, args.run_dir, args.frozen_run)):
@@ -812,7 +834,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_suite(config, phase=args.phase, frozen_run=args.frozen_run)
             return 0
         return run_experiment(args)
-    except (ContractError, FrozenRunError, ExperimentError, ValueError) as exc:
+    except (ContractError, FrozenRunError, ExperimentError, ValueError, FileNotFoundError, RuntimeError) as exc:
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 

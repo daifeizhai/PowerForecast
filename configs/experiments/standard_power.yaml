@@ -1,0 +1,50 @@
+# New datasets enter through this fixed contract. No dataset-specific cache required.
+experiment_type: standard_power
+schema_version: 1
+seed: 20261102
+output_root: results/runs
+dataset_cache: data/processed/standard
+data:
+  path: data/input/power.csv
+  dataset_id: custom_power
+  timestamp_column: timestamp
+  timestamp_position: start
+  timezone: UTC
+  interval: 15min
+  min_coverage: 1.0
+  # Other source column names can be mapped here; canonical fields stay fixed.
+  columns:
+    total_power_kw: total_power_kw
+    gpu_utilization: gpu_utilization
+    cpu_utilization: cpu_utilization
+    memory_utilization: memory_utilization
+  units: {total_power_kw: kW, gpu_utilization: percent, cpu_utilization: percent, memory_utilization: percent}
+target:
+  name: total_power_kw
+  unit: kW
+  target_scope: power_domain
+  source_quantity: user_supplied_total
+  label_origin: estimated
+  unit_verified: false
+  measurement_boundary: User-supplied total-power channel; confirm its actual boundary before use
+protocol:
+  train_end: '2023-07-24T00:00:00Z'
+  validation_end: '2023-08-01T00:00:00Z'
+  test_end: '2023-08-09T16:00:00Z'
+  latency_minutes: 15
+  train_stride_points: 1
+  evaluation_stride_points: 1
+  min_history_fraction: 0.8
+context_points: 672
+horizons: {15min: 1, 4h: 16, 24h: 96, 3d: 288}
+mape_threshold_kw: 1.0
+batch_size: 8
+main:
+  models: [chronos2, tirex2]
+  weights_cache: models/cache
+  cpu_threads: 4
+auxiliary:
+  weight_grid: [0, 0.1, 0.25, 0.5]
+  max_age_slots: 4
+  max_training_pairs: 60000
+  tree: {num_leaves: 7, min_data_in_leaf: 100, lambda_l2: 20.0, num_boost_round: 100}

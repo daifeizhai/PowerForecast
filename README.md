@@ -1,5 +1,26 @@
 # PowerForecast
 
+> **2026-11-02：默认后端已转为固定字段、数据集无关的标准流程（分支“工程”）。**
+> 必需输入 `timestamp`、`total_power_kw`；可选 `gpu_utilization`、`cpu_utilization`、`memory_utilization`。
+> 默认主模型仍为 **Chronos-2 / TiRex-2历史功率等权预测**，辅助字段分别提供简单加权修正。
+> 缺字段时按冻结的缺字段策略重新分配权重；全缺时严格回到纯功率主预测。
+> 统一15分钟区间，只允许从更细区间聚合，不拆分粗区间、不插值生成标签。
+> 本阶段提供CLI、JSON/HTTP后端、独立部署导出和MAPE，不开发前端。
+> 实际Seren回放、缺字段对照、NLR无辅助字段兼容检查和部署验收见[本轮结果](docs/STANDARD_BACKEND_RESULTS.md)。
+>
+> 新数据接入、字段和方法见 **[标准后端说明](docs/STANDARD_BACKEND.md)**；
+> 以当前Seren数据执行：
+>
+> ```powershell
+> python -m scripts.standard_power import-acmetrace
+> python -m scripts.run_experiment --config configs/experiments/standard_acmetrace.yaml
+> python -m scripts.run_experiment --results latest
+> ```
+>
+> 新数据只需修改 `configs/experiments/standard_power.yaml` 的输入路径、列映射、单位和时间切分，
+> 然后执行 `python -m scripts.run_experiment --config configs/experiments/standard_power.yaml`。
+> 默认不再读取AcmeTrace作业、节点分钟面板或原始盘；下方保留历史研究与训练路线的说明。
+
 > **2026-11-01训练方向调整**：后续集中Chronos-2 LoRA和TiRex-2输出头适配，TCN只保留历史复现。新流程已实现节点领域适配、分跨度训练、验证MAPE检查点/早停、相同输入零样本对照和恢复信息；正式GPU效果仍待新一轮执行。见[训练说明](docs/FOUNDATION_ADAPTATION.md)。
 >
 > `python -m scripts.power_engineering export-gpu --config configs/experiments/power_foundation_adapt.yaml --output exports/gpu_foundation`

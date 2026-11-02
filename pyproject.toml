@@ -4,13 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "powerforecast"
-version = "0.2.0"
-description = "Reproducible 15-minute facility active-power forecasting skeleton (CPU only)"
+version = "0.3.0"
+description = "Fixed-schema 15-minute power forecasting backend with optional telemetry corrections"
 readme = "README.md"
 requires-python = ">=3.11"
 dynamic = ["dependencies"]
 
 [project.optional-dependencies]
+backend = [
+    "lightgbm>=4.5,<5",
+    "torch>=2.8,<3",
+    "chronos-forecasting>=2.3,<2.4",
+    "tirex-2==0.3.0",
+    "transformers>=4.57,<5",
+    "accelerate>=1.0,<2",
+]
 optional = ["matplotlib>=3.9,<4", "scikit-learn>=1.5,<2"]
 multivariate = ["lightgbm>=4.5,<5", "matplotlib>=3.9,<4", "scikit-learn>=1.5,<2"]
 engineering = ["lightgbm>=4.5,<5", "matplotlib>=3.9,<4", "scikit-learn>=1.5,<2"]
@@ -27,6 +35,9 @@ foundation = [
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["requirements.txt"]}
+
+[project.scripts]
+powerforecast = "scripts.standard_power:main"
 
 [tool.setuptools.packages.find]
 include = ["src*", "scripts*"]
