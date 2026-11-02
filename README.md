@@ -5,6 +5,7 @@
 > 离线回放与HTTP调用同一预测器。输入输出、代码职责、模型状态目录和扩展步骤见
 > **[模型封装说明](docs/MODEL_ENCAPSULATION.md)**。
 > 封装验收与TimesFM小规模同窗口比较见[模型试验记录](docs/MODEL_TRIALS_20261102.md)；默认主模型未更换。
+> 节点扩充训练、实际数据量和滚动出报含义见[数据使用与出报说明](docs/LARGE_DATA_AND_ISSUANCE_20261102.md)。
 
 > **2026-11-02：默认后端已转为固定字段、数据集无关的标准流程（分支“工程”）。**
 > 必需输入 `timestamp`、`total_power_kw`；可选 `gpu_utilization`、`cpu_utilization`、`memory_utilization`。

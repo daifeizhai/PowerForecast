@@ -92,11 +92,17 @@ def run_standard(config):
     if timestamp(config['protocol']['test_end']) > frame.index[-1] + STEP:
         raise ContractError('测试截止超过输入数据末尾。')
     output = protect_output(config['output_root'], [config['data']['path'], cache / 'frame.parquet'], config['data'].get('raw_root'))
+    from src.standardized.training_pool import TrainingPool
+    pool = TrainingPool(config['supplemental_training'], config) if config.get('supplemental_training') else None
+    if pool:
+        identity = {**identity, 'supplemental_training': pool.identity}
     run = RunDirectory.create(output)
     kinds = config['main']['models']
     run.write_manifest({'experiment_type': TYPE, 'config': config, 'environment': environment_report(seed=config['seed']),
                         'synthetic': False, 'research_result': False, 'purpose': 'backend_development_replay',
-                        'target': meta['label'], 'data_cache': str(cache), 'main_models': kinds, 'model_api_version': 1})
+                        'target': meta['label'], 'data_cache': str(cache), 'main_models': kinds, 'model_api_version': 1,
+                        'issuance': {'mode': 'rolling_backtest', 'stride_minutes': 15 * config['protocol'].get('evaluation_stride_points', 1),
+                                     'weights_retrained_per_origin': False}})
     try:
         print(f'封装模型 run={run.run_id}; 主模型={kinds}; 频率固定15分钟', flush=True)
         run.write_data_audit(identity)
@@ -108,7 +114,7 @@ def run_standard(config):
         validation_inputs = model_input(frame, meta, val_master, config)
         print(f'[主功率验证] {len(val_master)}个起点；通过统一模型API计算', flush=True)
         trainer.prepare_validation(validation_inputs)
-        feature_audit, weight_rows, plans, validation_rows = [], [], [], []
+        feature_audit, weight_rows, plans, validation_rows, training_reports = [], [], [], [], []
         for name, horizon in config['horizons'].items():
             origins = plan_origins(frame, config, 'validation', horizon)
             train_origins = plan_origins(frame, config, 'train', horizon)
@@ -118,14 +124,21 @@ def run_standard(config):
             if (indices < 0).any():
                 raise ContractError('验证起点不在公共主预测窗口。')
             print(f'[模型训练/校准] {name}, 训练起点={len(train_origins)}, 验证起点={len(origins)}', flush=True)
-            trainer.fit(name, training_batches(frame, meta, train_origins, name, config))
+            trainer.fit(name, training_batches(frame, meta, train_origins, name, config),
+                        additional_batches=pool.batches(name) if pool else None)
             report = trainer.calibrate(supervised_batch(frame, meta, origins, name, config, config['protocol']['validation_end']))
+            training_reports.append({key: report[key] for key in ('horizon', 'selected_training_candidate', 'training_candidates')})
             feature_audit.extend({'horizon': name, **row} for row in report['features'])
             validation_rows.extend({'horizon': name, 'model': method, **values} for method, values in report['validation'].items())
             for key, policy in report['policies'].items():
                 weight_rows.append({'horizon': name, 'available_fields': key, **policy,
                                     **{'weight_' + f: policy['field_weights'].get(f, 0) for f in FEATURES}})
             print(f"[验证MAPE] {name} 主功率={report['validation']['main_power']['MAPE']:.5f}%, 最终={report['validation']['standard_power']['MAPE']:.5f}%", flush=True)
+            for candidate in report['training_candidates']:
+                print(f"  训练方案={candidate['candidate']}, 验证MAPE={candidate['MAPE']:.5f}%, 选中={candidate['candidate'] == report['selected_training_candidate']}", flush=True)
+        write_json(run.path / 'training_data_usage.json', {'primary_model_fine_tuned': False, 'auxiliary_trained': config.get('auxiliary', {}).get('enabled', True),
+            'supplemental_training': pool.identity if pool else None, 'pool_consumption': pool.audit if pool else [],
+            'selection_split': 'validation_only', 'candidates': training_reports})
         pd.DataFrame(feature_audit).to_csv(run.path / 'input_feature_selection.csv', index=False)
         pd.DataFrame(weight_rows).to_csv(run.path / 'auxiliary_weights.csv', index=False)
         pd.DataFrame(validation_rows).to_csv(run.path / 'validation_selection.csv', index=False)

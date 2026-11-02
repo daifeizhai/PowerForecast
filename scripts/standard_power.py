@@ -32,6 +32,11 @@ def main(argv=None):
     p.add_argument("--power", default="data/processed/acmetrace_target_power.parquet")
     p.add_argument("--features", default="data/processed/acmetrace_target_features.parquet")
     p.add_argument("--metadata", default="data/processed/acmetrace_target_metadata.json")
+    p = commands.add_parser('import-acmetrace-nodes')
+    p.add_argument('--output', required=True)
+    p.add_argument('--panel', default='data/processed/operational_rich/6270253822576fe8eefa/panel.json')
+    p.add_argument('--train-end', required=True)
+    p.add_argument('--latency-minutes', type=int, default=15)
     for name in ("forecast", "serve", "export"):
         p = commands.add_parser(name)
         p.add_argument("--bundle", default="latest")
@@ -48,7 +53,10 @@ def main(argv=None):
     p.add_argument("--run", default="latest")
     args = parser.parse_args(argv)
     try:
-        if args.command == "import-acmetrace":
+        if args.command == 'import-acmetrace-nodes':
+            from src.standardized.node_adapter import import_node_pool
+            import_node_pool(args.output, args.panel, args.train_end, latency_minutes=args.latency_minutes)
+        elif args.command == "import-acmetrace":
             from src.standardized.adapters import import_acmetrace
             import_acmetrace(args.output, power=args.power, features=args.features, metadata=args.metadata)
         elif args.command in ("prepare", "run"):
