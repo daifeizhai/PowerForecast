@@ -9,10 +9,10 @@ import pandas as pd
 from src.data.contracts import ContractError
 from src.data.loaders import assert_not_raw_path, read_table
 from src.forecasting.contracts import STEP, build_inputs, timestamp
+from src.prediction import FEATURES
 from src.utils import config_digest, read_json, resolve_path, sha256_file, write_json
 
 POWER = "total_power_kw"
-FEATURES = ("gpu_utilization", "cpu_utilization", "memory_utilization")
 FIELDS = (POWER, *FEATURES)
 ALIASES = {
     POWER: (POWER, "power_kw", "it_power_kw", "facility_power_kw"),

@@ -760,7 +760,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.list_models:
+        from src.prediction import SUPPORTED_BACKBONES
         print("standard backend default: Chronos-2 + TiRex-2 historical-power mean; optional GPU/CPU/memory corrections")
+        print("standard model API backbones: " + ", ".join(SUPPORTED_BACKBONES))
         print("historical research registries:")
         print("implemented:")
         for name in implemented_models():

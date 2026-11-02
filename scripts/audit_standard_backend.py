@@ -94,7 +94,7 @@ def audit(run, *, exported=None, output="results/standard_backend_audit"):
     poisoning_delta = max(abs(a[POWER] - b[POWER]) for horizon in reply["forecasts"]
                           for a, b in zip(reply["forecasts"][horizon]["points"], poisoned_reply["forecasts"][horizon]["points"]))
     assert poisoning_delta < 1e-7
-    runtime.models.clear(); del runtime; gc.collect()
+    runtime.close(); del runtime; gc.collect()
     server = create_server(root / "deploy", port=0)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()

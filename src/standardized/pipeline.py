@@ -10,9 +10,10 @@ import pandas as pd
 from src.data.contracts import ContractError
 from src.evaluation.artifacts import PREDICTION_COLUMNS, RunDirectory
 from src.forecasting.contracts import HORIZONS, STEP, timestamp
-from src.forecasting.pipeline import load_bundle_model, save_state
 from src.standardized.data import FEATURES, POWER, inputs_for, load_dataset, plan_origins, protect_output, truth
-from src.standardized.models import apply_policies, calibrate, field_quality, fit_auxiliary, make_main, predict, score
+from src.prediction import PowerForecaster, PowerModelTrainer
+from src.standardized.metrics import score
+from src.standardized.model_bridge import method_config, model_input, supervised_batch, training_batches
 from src.utils import PROJECT_ROOT, config_digest, environment_report, read_json, resolve_path, sha256_file, write_json
 
 TYPE = "standard_power"
@@ -34,9 +35,8 @@ def validate_config(config):
         raise ContractError("历史最低覆盖率必须在(0,1]内。")
     if not config.get("horizons") or any(HORIZONS.get(name) != count for name, count in config["horizons"].items()):
         raise ContractError("输出跨度只能是15min=1、4h=16、24h=96、3d=288。")
-    kinds = config["main"]["models"]
-    if not kinds or len(set(kinds)) != len(kinds) or set(kinds) - {"chronos2", "tirex2", "persistence"}:
-        raise ContractError("主模型列表非法；默认chronos2和tirex2，persistence仅为显式诊断。")
+    # Model support/options have one owner: the public model configuration.
+    method_config(config)
     if not np.isfinite(config["mape_threshold_kw"]) or config["mape_threshold_kw"] < 0:
         raise ContractError("MAPE近零阈值必须非负且有限。")
     if not isinstance(config.get("batch_size", 8), int) or config.get("batch_size", 8) < 1:
@@ -46,22 +46,23 @@ def validate_config(config):
 def verify_bundle(path):
     root = resolve_path(path)
     record = read_json(root / "bundle.json")
-    if record.get("experiment_type") != TYPE or record.get("schema_version") != 1:
+    if record.get("experiment_type") != TYPE or record.get("schema_version") not in (1, 2):
         raise ContractError("需要标准后端的完整deploy，不能直接使用旧GPU中间包。")
     for relative, expected in record["files"].items():
         file = (root / relative).resolve()
         if root not in file.parents or not file.is_file() or sha256_file(file) != expected:
             raise ContractError(f"模型包文件缺失、越界或哈希不一致：{relative}")
-    states = list(record["main_states"].values())
-    states += [relative for entries in record["auxiliary_states"].values() for relative in entries.values()]
-    if any(state not in record["files"] for state in states) or "metadata.json" not in record["files"]:
-        raise ContractError("模型包中存在未经哈希保护的模型引用或元数据。")
+    if record['schema_version'] == 1:
+        states = list(record['main_states'].values()) + [p for entries in record['auxiliary_states'].values() for p in entries.values()]
+        if any(state not in record['files'] for state in states):
+            raise ContractError('模型包有未受哈希保护的状态引用。')
+    else:
+        method_root = (root / record['method_path']).resolve()
+        if root not in method_root.parents or (method_root / 'model.json').relative_to(root).as_posix() not in record['files']:
+            raise ContractError('独立模型路径越界或未受哈希保护。')
+    if 'metadata.json' not in record['files']:
+        raise ContractError('元数据未受哈希保护。')
     return record
-
-
-def _qualities(frame, meta, origins, horizon, config):
-    x = inputs_for(frame, meta, origins, horizon, config["context_points"], config["protocol"].get("latency_minutes", 15))
-    return field_quality(x, max_age_slots=config.get("auxiliary", {}).get("max_age_slots", 4))
 
 
 def predictions_frame(run, meta, origins, horizon_name, horizon, model, prediction, frame):
@@ -88,162 +89,113 @@ def metrics_for(predictions, threshold, keys=("horizon", "model")):
 def run_standard(config):
     validate_config(config)
     frame, meta, identity, cache = load_dataset(config)
-    if timestamp(config["protocol"]["test_end"]) > frame.index[-1] + STEP:
-        raise ContractError("测试截止超过输入数据末尾；请调整切分或提供更多数据。")
-    output = protect_output(config["output_root"], [config["data"]["path"], cache / "frame.parquet"], config["data"].get("raw_root"))
+    if timestamp(config['protocol']['test_end']) > frame.index[-1] + STEP:
+        raise ContractError('测试截止超过输入数据末尾。')
+    output = protect_output(config['output_root'], [config['data']['path'], cache / 'frame.parquet'], config['data'].get('raw_root'))
     run = RunDirectory.create(output)
-    kinds = config["main"]["models"]
-    run.write_manifest({"experiment_type": TYPE, "config": config, "environment": environment_report(seed=config["seed"]),
-                        "synthetic": False, "research_result": False, "purpose": "backend_development_replay",
-                        "target": meta["label"], "data_cache": str(cache), "main_models": kinds})
+    kinds = config['main']['models']
+    run.write_manifest({'experiment_type': TYPE, 'config': config, 'environment': environment_report(seed=config['seed']),
+                        'synthetic': False, 'research_result': False, 'purpose': 'backend_development_replay',
+                        'target': meta['label'], 'data_cache': str(cache), 'main_models': kinds, 'model_api_version': 1})
     try:
-        print(f"标准后端 run={run.run_id}; 主模型={','.join(kinds)}; 固定15分钟; 可选字段={','.join(FEATURES)}", flush=True)
+        print(f'封装模型 run={run.run_id}; 主模型={kinds}; 频率固定15分钟', flush=True)
         run.write_data_audit(identity)
-        sources = {str(path.relative_to(PROJECT_ROOT)).replace("\\", "/"): sha256_file(path)
-                   for directory in ("src", "scripts") for path in (PROJECT_ROOT / directory).rglob("*.py")}
-        write_json(run.path / "source_hashes.json", sources)
-        bundle = run.path / "deploy"
-        (bundle / "models").mkdir(parents=True)
-        write_json(bundle / "metadata.json", meta)
-        maximum = max(config["horizons"].values())
-        val_master = plan_origins(frame, config, "validation", 1)
-        main_states, main_validation = {}, {}
-        for kind in kinds:
-            print(f"[主模型验证] {kind}, 起点={len(val_master)}, 最大跨度={maximum}", flush=True)
-            model = make_main(kind, config, maximum)
-            main_validation[kind] = predict(model, frame, meta, val_master, maximum, config)
-            main_states[kind] = save_state(bundle, "main_" + kind, model)
-            del model; gc.collect()
-        base_validation = np.mean(list(main_validation.values()), axis=0)
-        training_end = timestamp(config["protocol"]["train_end"])
-        feature_audit = []
-        active_fields = []
-        for field in FEATURES:
-            eligible = frame[field].where(frame[field + "__available_at"] <= training_end)
-            observations = int(eligible.notna().sum())
-            reason = "" if observations >= 96 and eligible.nunique(dropna=True) > 1 else "训练侧有效观测不足96或为常量"
-            if not reason:
-                active_fields.append(field)
-            feature_audit.append({"field": field, "training_observations": observations, "enabled": not bool(reason), "reason": reason})
-        pd.DataFrame(feature_audit).to_csv(run.path / "input_feature_selection.csv", index=False)
-        states, policies, weight_rows, plans, validation_rows = {}, {}, [], [], []
-        for name, horizon in config["horizons"].items():
-            origins = plan_origins(frame, config, "validation", horizon)
-            train_origins = plan_origins(frame, config, "train", horizon)
-            plans += [{"split": split, "horizon": name, "origins": len(values), "first": str(values[0]), "last": str(values[-1])}
-                      for split, values in (("train", train_origins), ("validation", origins))]
+        sources = {str(path.relative_to(PROJECT_ROOT)).replace(chr(92), '/'): sha256_file(path)
+                   for directory in ('src', 'scripts') for path in (PROJECT_ROOT / directory).rglob('*.py')}
+        write_json(run.path / 'source_hashes.json', sources)
+        trainer = PowerModelTrainer(method_config(config))
+        val_master = plan_origins(frame, config, 'validation', 1)
+        validation_inputs = model_input(frame, meta, val_master, config)
+        print(f'[主功率验证] {len(val_master)}个起点；通过统一模型API计算', flush=True)
+        trainer.prepare_validation(validation_inputs)
+        feature_audit, weight_rows, plans, validation_rows = [], [], [], []
+        for name, horizon in config['horizons'].items():
+            origins = plan_origins(frame, config, 'validation', horizon)
+            train_origins = plan_origins(frame, config, 'train', horizon)
+            plans += [{'split': split, 'horizon': name, 'origins': len(values), 'first': str(values[0]), 'last': str(values[-1])}
+                      for split, values in (('train', train_origins), ('validation', origins))]
             indices = val_master.get_indexer(origins)
             if (indices < 0).any():
-                raise ContractError("验证起点未包含在公共主模型窗口中。")
-            main = base_validation[indices, :horizon]
-            y, mask, _ = truth(frame, origins, horizon)
-            auxiliary = {}; states[name] = {}
-            for field in active_fields:
-                print(f"[辅助训练] {name} {field}, 训练起点={len(train_origins)}", flush=True)
-                model = fit_auxiliary(field, frame, meta, train_origins, horizon, config)
-                auxiliary[field] = predict(model, frame, meta, origins, horizon, config)
-                relative = save_state(bundle, f"aux_{name}_{field}", model)
-                restored = load_bundle_model(bundle, relative)
-                check = predict(restored, frame, meta, origins[:2], horizon, config)
-                np.testing.assert_allclose(check, auxiliary[field][:2], rtol=1e-6, atol=1e-5)
-                states[name][field] = relative
-                del model, restored
-            quality = _qualities(frame, meta, origins, horizon, config)
-            policies[name] = calibrate(main, auxiliary, quality, y, mask, config)
-            selected, _ = apply_policies(main, auxiliary, quality, policies[name])
-            validation_rows += [{"horizon": name, "model": "main_power", **score(y, main, mask, config["mape_threshold_kw"])},
-                                {"horizon": name, "model": "standard_power", **score(y, selected, mask, config["mape_threshold_kw"])}]
-            for key, policy in policies[name].items():
-                weight_rows.append({"horizon": name, "available_fields": key, **policy,
-                                    **{"weight_" + field: policy["field_weights"].get(field, 0) for field in FEATURES}})
-            print(f"[验证MAPE] {name}: 主功率={validation_rows[-2]['MAPE']:.5f}%, 主功率+辅助={validation_rows[-1]['MAPE']:.5f}%", flush=True)
-        pd.DataFrame(weight_rows).to_csv(run.path / "auxiliary_weights.csv", index=False)
-        pd.DataFrame(validation_rows).to_csv(run.path / "validation_selection.csv", index=False)
-        record = {"schema_version": 1, "experiment_type": TYPE, "model_version": run.run_id,
-                  "frequency": "15min", "input_fields": [POWER, *FEATURES], "target": meta["label"],
-                  "main_states": main_states, "main_weights": {kind: 1 / len(kinds) for kind in kinds},
-                  "auxiliary_states": states, "policies": policies, "config": config,
-                  "maximum_forecast_points": maximum,
-                  "files": {str(path.relative_to(bundle)).replace("\\", "/"): sha256_file(path) for path in bundle.rglob("*") if path.is_file()}}
-        write_json(bundle / "bundle.json", record)
-        frozen_hash = sha256_file(bundle / "bundle.json")
-        run.write_frozen({"bundle_sha256": frozen_hash, "config_sha256": config_digest(config),
-                          "source_sha256": config_digest(sources), "data_identity": identity,
-                          "test_used_for_selection": False})
+                raise ContractError('验证起点不在公共主预测窗口。')
+            print(f'[模型训练/校准] {name}, 训练起点={len(train_origins)}, 验证起点={len(origins)}', flush=True)
+            trainer.fit(name, training_batches(frame, meta, train_origins, name, config))
+            report = trainer.calibrate(supervised_batch(frame, meta, origins, name, config, config['protocol']['validation_end']))
+            feature_audit.extend({'horizon': name, **row} for row in report['features'])
+            validation_rows.extend({'horizon': name, 'model': method, **values} for method, values in report['validation'].items())
+            for key, policy in report['policies'].items():
+                weight_rows.append({'horizon': name, 'available_fields': key, **policy,
+                                    **{'weight_' + f: policy['field_weights'].get(f, 0) for f in FEATURES}})
+            print(f"[验证MAPE] {name} 主功率={report['validation']['main_power']['MAPE']:.5f}%, 最终={report['validation']['standard_power']['MAPE']:.5f}%", flush=True)
+        pd.DataFrame(feature_audit).to_csv(run.path / 'input_feature_selection.csv', index=False)
+        pd.DataFrame(weight_rows).to_csv(run.path / 'auxiliary_weights.csv', index=False)
+        pd.DataFrame(validation_rows).to_csv(run.path / 'validation_selection.csv', index=False)
+        method = trainer.build(model_version=run.run_id)
+        probe = validation_inputs.take(slice(0, 2))
+        before_restore = method.predict(probe)
+        bundle = run.path / 'deploy'
+        bundle.mkdir()
+        method.save(bundle / 'model')
+        description = method.describe()
+        method.close(); gc.collect()
+        restored = PowerForecaster.load(bundle / 'model')
+        restored_probe = restored.predict(probe)
+        for name in config['horizons']:
+            np.testing.assert_allclose(restored_probe.forecasts[name].total_power_kw, before_restore.forecasts[name].total_power_kw,
+                                       rtol=1e-5, atol=1e-4)
+        write_json(bundle / 'metadata.json', meta)
+        record = {'schema_version': 2, 'experiment_type': TYPE, 'model_version': run.run_id, 'method_path': 'model',
+                  'frequency': '15min', 'input_fields': [POWER, *FEATURES], 'target': meta['label'], 'config': config,
+                  'main_models': list(description['main_models']), 'main_weights': description['main_weights'],
+                  'files': {p.relative_to(bundle).as_posix(): sha256_file(p) for p in bundle.rglob('*') if p.is_file()}}
+        write_json(bundle / 'bundle.json', record)
+        frozen_hash = sha256_file(bundle / 'bundle.json')
+        run.write_frozen({'bundle_sha256': frozen_hash, 'config_sha256': config_digest(config),
+                          'source_sha256': config_digest(sources), 'data_identity': identity, 'test_used_for_selection': False})
         verify_bundle(bundle)
-        # Reload main weights after freezing; no test predictions/targets existed during selection.
-        test_master = plan_origins(frame, config, "test", 1)
-        test_main = {}
-        for kind, relative in main_states.items():
-            print(f"[冻结后测试] {kind}, 起点={len(test_master)}", flush=True)
-            restored = load_bundle_model(bundle, relative)
-            check = predict(restored, frame, meta, val_master[:2], maximum, config)
-            np.testing.assert_allclose(check, main_validation[kind][:2], rtol=1e-5, atol=1e-4)
-            test_main[kind] = predict(restored, frame, meta, test_master, maximum, config)
-            del restored; gc.collect()
-        main_test = np.mean(list(test_main.values()), axis=0)
+        test_master = plan_origins(frame, config, 'test', 1)
+        print(f'[冻结模型测试] {len(test_master)}个起点；评价层仅接收ModelOutput', flush=True)
+        result = restored.predict(model_input(frame, meta, test_master, config), diagnostics=True, ablations=True)
         predictions, effective_rows = [], []
-        for name, horizon in config["horizons"].items():
-            origins = plan_origins(frame, config, "test", horizon)
+        for name, horizon in config['horizons'].items():
+            origins = plan_origins(frame, config, 'test', horizon)
             indices = test_master.get_indexer(origins)
             if (indices < 0).any():
-                raise ContractError("测试窗口与主模型起点不一致。")
-            main = main_test[indices, :horizon]
-            auxiliary = {}
-            for field, relative in states[name].items():
-                model = load_bundle_model(bundle, relative)
-                auxiliary[field] = predict(model, frame, meta, origins, horizon, config)
-            quality = _qualities(frame, meta, origins, horizon, config)
-            final, effective = apply_policies(main, auxiliary, quality, policies[name])
-            variants = {kind: values[indices, :horizon] for kind, values in test_main.items()}
-            variants["main_power"] = main
-            variants.update({"aux_" + field: values for field, values in auxiliary.items()})
-            variants["standard_power"] = final
-            for field in states[name]:
-                variants["without_" + field] = apply_policies(main, auxiliary, quality, policies[name], drop=(field,))[0]
-            no_aux, _ = apply_policies(main, auxiliary, quality, policies[name], drop=FEATURES)
-            np.testing.assert_array_equal(no_aux, main)
-            variants["without_all_auxiliary"] = no_aux
-            variants["persistence_baseline"] = np.repeat(last_power(frame, meta, origins, config)[:, None], horizon, axis=1)
-            for model, values in variants.items():
-                predictions.append(predictions_frame(run, meta, origins, name, horizon, model, values, frame))
-            for row, origin in enumerate(origins):
-                effective_rows.append({"horizon": name, "origin_timestamp": origin,
-                                       **{field: float(values[row]) for field, values in effective.items()}})
-            plans.append({"split": "test", "horizon": name, "origins": len(origins), "first": str(origins[0]), "last": str(origins[-1])})
+                raise ContractError('测试起点与公共窗口不一致。')
+            forecast = result.forecasts[name]
+            for model, values in forecast.components.items():
+                predictions.append(predictions_frame(run, meta, origins, name, horizon, model, values[indices], frame))
+            np.testing.assert_array_equal(forecast.components['without_all_auxiliary'], forecast.components['main_power'])
+            for row, origin in zip(indices, origins):
+                effective_rows.append({'horizon': name, 'origin_timestamp': origin,
+                                       **{field: float(values[row]) for field, values in forecast.effective_weights.items()}})
+            plans.append({'split': 'test', 'horizon': name, 'origins': len(origins), 'first': str(origins[0]), 'last': str(origins[-1])})
+        restored.close()
         table = pd.concat(predictions, ignore_index=True)
         run.write_predictions(table)
-        disk = pd.read_parquet(run.path / "predictions.parquet")
-        metrics = metrics_for(disk, config["mape_threshold_kw"])
-        pd.testing.assert_frame_equal(metrics, metrics_for(table, config["mape_threshold_kw"]), check_exact=True)
-        metrics.to_csv(run.path / "metrics.csv", index=False)
-        metrics_for(disk, config["mape_threshold_kw"], ("horizon", "model", "lead")).to_csv(run.path / "lead_metrics.csv", index=False)
-        metrics_for(disk.assign(utc_day=disk.timestamp.dt.strftime("%Y-%m-%d")), config["mape_threshold_kw"],
-                    ("horizon", "model", "utc_day")).to_csv(run.path / "daily_metrics.csv", index=False)
-        pd.DataFrame(effective_rows).to_parquet(run.path / "effective_weights.parquet", index=False)
-        run.write_split_audit({"plans": plans, "same_origins_labels_and_masks_per_horizon": True,
-                               "overlapping_errors_are_not_independent": True})
-        if sha256_file(bundle / "bundle.json") != frozen_hash:
-            raise ContractError("测试期间冻结模型包发生变化。")
-        run.write_test_report({"saved_prediction_metrics_exact": True, "restored_before_test": True,
-                               "all_missing_aux_equals_main_exactly": True, "test_used_for_selection": False})
+        disk = pd.read_parquet(run.path / 'predictions.parquet')
+        metrics = metrics_for(disk, config['mape_threshold_kw'])
+        pd.testing.assert_frame_equal(metrics, metrics_for(table, config['mape_threshold_kw']), check_exact=True)
+        metrics.to_csv(run.path / 'metrics.csv', index=False)
+        metrics_for(disk, config['mape_threshold_kw'], ('horizon', 'model', 'lead')).to_csv(run.path / 'lead_metrics.csv', index=False)
+        metrics_for(disk.assign(utc_day=disk.timestamp.dt.strftime('%Y-%m-%d')), config['mape_threshold_kw'],
+                    ('horizon', 'model', 'utc_day')).to_csv(run.path / 'daily_metrics.csv', index=False)
+        pd.DataFrame(effective_rows).to_parquet(run.path / 'effective_weights.parquet', index=False)
+        run.write_split_audit({'plans': plans, 'same_origins_labels_and_masks_per_horizon': True, 'overlapping_errors_are_not_independent': True})
+        if sha256_file(bundle / 'bundle.json') != frozen_hash:
+            raise ContractError('测试期间冻结模型包发生变化。')
+        run.write_test_report({'saved_prediction_metrics_exact': True, 'restored_before_test': True,
+                               'model_api_shared_with_http': True, 'all_missing_aux_equals_main_exactly': True, 'test_used_for_selection': False})
         write_report(run.path, meta, metrics, feature_audit, config)
-        run.finalize(status="completed")
-        print_results(run.path)
+        run.finalize(status='completed'); print_results(run.path)
         return run.path
     except BaseException as exc:
-        run.finalize(status="failed", error=f"{type(exc).__name__}: {exc}")
+        run.finalize(status='failed', error=f'{type(exc).__name__}: {exc}')
         raise
-
-
-def last_power(frame, meta, origins, config):
-    from src.models.acmetrace_multivariate import last_observed
-    return last_observed(inputs_for(frame, meta, origins, 1, config["context_points"], config["protocol"].get("latency_minutes", 15)))
 
 
 def write_report(path, meta, metrics, feature_audit, config):
     rows = ["# 标准化后端开发回放", "", f"数据：{meta['dataset_id']}；目标来源：{meta['label'].get('source_quantity')}。",
-            "", "方法：历史功率主预测 + 可用辅助字段的加权修正。默认主模型Chronos-2/TiRex-2等权；辅助总权重不超过0.5。",
+            "", f"本次主模型固定等权：{', '.join(config['main']['models'])}；辅助分支启用：{config.get('auxiliary', {}).get('enabled', True)}。辅助总权重不超过0.5。",
             "辅助模型和缺字段策略只按训练/验证侧确定；全部辅助缺失时严格等于主功率预测。", "",
             "|跨度|方法|MAPE|起报数|有效MAPE点|", "|---|---|---:|---:|---:|"]
     for _, row in metrics.iterrows():
@@ -257,12 +209,18 @@ def write_report(path, meta, metrics, feature_audit, config):
 
 def print_results(path):
     root = resolve_path(path)
+    manifest = read_json(root / "manifest.json")
     metrics = pd.read_csv(root / "metrics.csv")
     pivot = metrics.pivot(index="model", columns="horizon", values="MAPE")
     order = [name for name in HORIZONS if name in pivot.columns]
     labels = {"chronos2": "Chronos-2", "tirex2": "TiRex-2", "main_power": "纯功率主预测",
               "standard_power": "主功率＋辅助", "persistence_baseline": "最近功率基线",
+              "timesfm": "TimesFM 2.5", "seasonal_baseline": "日周期基线",
+              "mean_chronos2_tirex2": "Chronos＋TiRex", "mean_chronos2_timesfm": "Chronos＋TimesFM",
+              "mean_tirex2_timesfm": "TiRex＋TimesFM",
               "without_all_auxiliary": "去掉全部辅助"}
+    if not manifest.get('config', {}).get('auxiliary', {}).get('enabled', True):
+        labels['standard_power'] = '最终预测（辅助关闭）'
     for field, label in zip(FEATURES, ("GPU", "CPU", "内存")):
         labels["aux_" + field] = "辅助：" + label
         labels["without_" + field] = "去掉" + label

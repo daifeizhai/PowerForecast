@@ -11,10 +11,9 @@ import pandas as pd
 
 from src.data.contracts import ContractError
 from src.forecasting.contracts import STEP, iso, timestamp
-from src.forecasting.pipeline import load_bundle_model
-from src.models.acmetrace_multivariate import last_observed
 from src.standardized.data import FEATURES, POWER, inputs_for, normalize_frame, protect_output
-from src.standardized.models import apply_policies, field_quality
+from src.prediction import PowerForecaster
+from src.standardized.model_bridge import model_input
 from src.standardized.pipeline import TYPE, verify_bundle
 from src.utils import PROJECT_ROOT, make_run_id, read_json, resolve_path, sha256_file, write_json
 
@@ -43,13 +42,11 @@ class ForecastRuntime:
         self.record = verify_bundle(self.root)
         self.meta = read_json(self.root / "metadata.json")
         self.config = self.record["config"]
-        self.models = {}
+        self.predictor = PowerForecaster.load(self.root / self.record["method_path"] if self.record["schema_version"] == 2 else self.root)
         self.lock = RLock()
 
-    def model(self, relative):
-        if relative not in self.models:
-            self.models[relative] = load_bundle_model(self.root, relative)
-        return self.models[relative]
+    def close(self):
+        self.predictor.close()
 
     def forecast(self, payload):
         with self.lock:
@@ -79,42 +76,15 @@ class ForecastRuntime:
             latency_minutes=self.config["protocol"].get("latency_minutes", 15))
         if (frame.index >= origin).any():
             raise ContractError("历史观测必须早于issued_at，不能输入未来观测。")
-        maximum = self.record["maximum_forecast_points"]
-        x = inputs_for(frame, self.meta, [origin], maximum, self.config["context_points"], self.config["protocol"].get("latency_minutes", 15))
-        observed = x.past_timestamps[0][x.past_power_valid[0]]
-        if origin - pd.Timestamp(observed[-1]) > pd.Timedelta(hours=2):
-            raise ContractError("最近可用功率已超过2小时，请补充已完成观测。")
-        insufficient = float(x.past_power_valid.mean()) < self.config["protocol"].get("min_history_fraction", .8)
-        main_outputs = {}
-        if insufficient:
-            main = np.repeat(last_observed(x)[:, None], maximum, axis=1)
-        else:
-            for kind, relative in self.record["main_states"].items():
-                value = np.asarray(self.model(relative).predict(x), float)
-                if value.shape != (1, maximum) or not np.isfinite(value).all():
-                    raise ContractError("主模型返回无效预测。")
-                main_outputs[kind] = np.maximum(value, 0)
-            main = sum(main_outputs[kind] * weight for kind, weight in self.record["main_weights"].items())
-        qualities = field_quality(x, max_age_slots=self.config.get("auxiliary", {}).get("max_age_slots", 4))
+        inputs = model_input(frame, self.meta, [origin], self.config)
+        output = self.predictor.predict(inputs, horizons=requested)
         answers = {}
-        for name in requested:
-            horizon = self.config["horizons"][name]
-            auxiliary = {}
-            if not insufficient:
-                small = inputs_for(frame, self.meta, [origin], horizon, self.config["context_points"], self.config["protocol"].get("latency_minutes", 15))
-                for field, relative in self.record["auxiliary_states"][name].items():
-                    if qualities[field][0] > 0:
-                        value = np.asarray(self.model(relative).predict(small), float)
-                        if value.shape != (1, horizon) or not np.isfinite(value).all():
-                            raise ContractError("辅助模型返回无效预测。")
-                        auxiliary[field] = np.maximum(value, 0)
-            prediction, weights = apply_policies(main[:, :horizon], auxiliary, qualities, self.record["policies"][name])
-            answers[name] = {"points": [{"lead": i + 1, "interval_start": iso(origin + i * STEP),
-                "interval_end": iso(origin + (i + 1) * STEP), POWER: float(value)} for i, value in enumerate(prediction[0])],
-                "effective_weights": {field: float(value[0]) for field, value in weights.items()},
-                "available_auxiliary_fields": [field for field in FEATURES if field in auxiliary],
-                "history_valid_fraction": float(x.past_power_valid.mean()),
-                "fallback": "persistence_insufficient_power_history" if insufficient else None}
+        for name, forecast in output.forecasts.items():
+            answers[name] = {"points": [{"lead": i + 1, "interval_start": iso(start), "interval_end": iso(pd.Timestamp(start) + STEP),
+                                         POWER: float(value)} for i, (start, value) in enumerate(zip(forecast.target_timestamps[0], forecast.total_power_kw[0]))],
+                "effective_weights": {field: float(value[0]) for field, value in forecast.effective_weights.items()},
+                "available_auxiliary_fields": list(forecast.available_fields[0]),
+                "history_valid_fraction": float(forecast.history_valid_fraction[0]), "fallback": forecast.fallback[0]}
         return {"schema_version": 1, "series_id": payload.get("series_id", self.meta["domain_id"]),
                 "issued_at": iso(origin), "frequency": "15min", "model_version": self.record["model_version"],
                 "target": self.record["target"], "forecasts": answers,
@@ -139,7 +109,7 @@ def create_server(bundle, host="127.0.0.1", port=8000):
             if self.path == "/v1/schema":
                 return self.reply(200, input_schema())
             if self.path == "/v1/model":
-                return self.reply(200, {name: runtime.record[name] for name in ("model_version", "target", "input_fields", "main_weights", "policies")})
+                return self.reply(200, {name: runtime.record[name] for name in ("model_version", "target", "input_fields", "main_weights")})
             return self.reply(404, {"error": "Unknown endpoint"})
 
         def do_POST(self):
@@ -169,13 +139,9 @@ def export_backend(bundle, output="exports/standard_backend"):
             dest = root / path.relative_to(PROJECT_ROOT)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
-    dependencies = ["numpy>=2,<3", "pandas>=2.2,<3", "pyarrow>=17,<25", "PyYAML>=6,<7", "lightgbm>=4.5,<5"]
-    if set(record["main_states"]) & {"chronos2", "tirex2"}:
-        dependencies.append("torch>=2.8,<3")
-    if "chronos2" in record["main_states"]:
-        dependencies += ["chronos-forecasting>=2.3,<2.4", "transformers>=4.57,<5", "accelerate>=1,<2"]
-    if "tirex2" in record["main_states"]:
-        dependencies.append("tirex-2==0.3.0")
+    model = PowerForecaster.load(source / record['method_path'] if record['schema_version'] == 2 else source)
+    dependencies = ['pyarrow>=17,<25', *model.runtime_requirements()]
+    model.close()
     (root / "requirements-runtime.txt").write_text("\n".join(dependencies) + "\n", encoding="utf-8")
     (root / "START.md").write_text("# 标准预测后端\n\nPython 3.11/3.12，CPU推理。从本目录执行：\n\n"
         "```sh\npython -m pip install -r requirements-runtime.txt\npython -m scripts.standard_power serve --bundle deploy\n```\n\n"

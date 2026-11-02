@@ -234,7 +234,7 @@ def test_relocated_export_needs_no_training_inputs_and_detects_tampering(complet
     assert (output / "requirements-runtime.txt").exists()
     assert not list(output.rglob("*.parquet"))
     ForecastRuntime(output / "deploy")
-    model = next((output / "deploy/models").glob("*.json"))
+    model = next((output / "deploy/model/models").glob("*.json"))
     model.write_text("{}", encoding="utf-8")
     with pytest.raises(ContractError, match="哈希"):
         verify_bundle(output / "deploy")

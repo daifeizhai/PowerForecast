@@ -1,5 +1,11 @@
 # PowerForecast
 
+> **预测模型封装边界**：当前模型核心位于`src/prediction/`，统一使用
+> `ModelInput → PowerForecaster.predict() → ModelOutput`；训练/验证标签只进入独立Trainer。
+> 离线回放与HTTP调用同一预测器。输入输出、代码职责、模型状态目录和扩展步骤见
+> **[模型封装说明](docs/MODEL_ENCAPSULATION.md)**。
+> 封装验收与TimesFM小规模同窗口比较见[模型试验记录](docs/MODEL_TRIALS_20261102.md)；默认主模型未更换。
+
 > **2026-11-02：默认后端已转为固定字段、数据集无关的标准流程（分支“工程”）。**
 > 必需输入 `timestamp`、`total_power_kw`；可选 `gpu_utilization`、`cpu_utilization`、`memory_utilization`。
 > 默认主模型仍为 **Chronos-2 / TiRex-2历史功率等权预测**，辅助字段分别提供简单加权修正。
