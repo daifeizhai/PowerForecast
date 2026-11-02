@@ -4,6 +4,8 @@ Scope of this rebuild round
 ---------------------------
 * ``seasonal_naive`` and ``three_day_mean`` are *real*, parameter-free CPU
   baselines implemented in :mod:`src.models.baselines`.
+* ``acmetrace_lightgbm`` is a real supervised CPU model, integrated through the
+  explicit Seren multivariate experiment configuration (scope=it).
 * ``power_backbone``, ``resource_pretrain``, ``target_mapping`` and ``fusion``
   are planned research interfaces only.  They are registered with
   :attr:`ModelStatus.PLANNED`; their concrete placeholders raise
@@ -174,6 +176,14 @@ MODEL_REGISTRY: dict[str, ModelEntry] = {
         family="baseline",
         description="slot-wise mean over the previous three trace days",
         params={"season_length": 96},
+    ),
+    "acmetrace_lightgbm": ModelEntry(
+        name="acmetrace_lightgbm",
+        status=ModelStatus.IMPLEMENTED,
+        requires_fit=True,
+        family="multivariate",
+        description="Seren causal lead-conditioned LightGBM; use acmetrace_multivariate experiment config",
+        params={},
     ),
     "lightgbm": ModelEntry(
         name="lightgbm",

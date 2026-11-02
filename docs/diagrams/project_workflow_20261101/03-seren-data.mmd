@@ -1,0 +1,23 @@
+flowchart TB
+    RAW["原始快照 / 已准备缓存<br/>ACMETRACE_RAW_ROOT可覆盖原始盘路径"] --> GUARD["输入清单、文件身份与输出路径检查<br/>禁止写入原始目录或覆盖受保护输入"]
+    GUARD --> IP["IPMI功率解析<br/>节点ID、时间、非有限值、物理范围、采样覆盖"]
+    GUARD --> MT["监控解析<br/>GPU设备ID与节点ID、显式时区、排序/重复检查"]
+    GUARD --> JB["作业事件解析<br/>生命周期、submit/start/end、GPU申请数"]
+    IP --> PI["节点功率15分钟区间均值<br/>区间为左闭右开，保留coverage与valid"]
+    PI --> CO["节点集合与层级审计<br/>Seren交集、IPMI-only、服务器与GPU层级分开"]
+    CO --> CL["上报服务器求和<br/>cluster-IT power_kw / power_valid / coverage"]
+    MT --> MF["15分钟运行指标汇总<br/>上报设备均值或约定统计，记录覆盖"]
+    JB --> JE["事件重放<br/>半开生命周期与区间实际重叠"]
+    JE --> JA["作业活动特征<br/>活跃作业、活跃GPU、提交"]
+    CL --> GRID["以功率跨度为完整UTC 15分钟网格<br/>不因缺测删行或重新编号"]
+    MF --> GRID
+    JA --> GRID
+    GRID --> MASK["质量门槛<br/>低覆盖/无效值 → NaN + mask<br/>真实利用率0继续保留"]
+    MASK --> PP["acmetrace_target_power.parquet<br/>timestamp、site_id、power_kw、power_valid、coverage_ratio"]
+    MASK --> FP["acmetrace_target_features.parquet<br/>timestamp、domain_id、feature_name、value、unit、mask、coverage"]
+    MASK --> META["metadata / quality / audit<br/>目标范围、单位核验状态、来源、规则、配置"]
+    PP --> BASE["prepare_dataset复用规范产物"]
+    FP --> BASE
+    META --> BASE
+    BASE --> EXTRA["补充队列与启动事件<br/>服务器p10/p90、上报比例、历史GPU功率、额外monitor"]
+    EXTRA --> CACHE["operational版本化缓存<br/>frame.parquet / metadata.json / complete.json<br/>覆盖表 / 原始字段清单 / 文件哈希"]

@@ -17,6 +17,15 @@
 >
 > 第三~五阶段（无标签预训练、目标域映射、主辅融合）仍未实现，仅保留接口与数据基础。
 
+> **AcmeTrace 内部多变量实验补充**：`data/acmetrace_multivariate.py` 复用 prepared monitor 数据并重放小型作业事件表，
+> 构造带显式结束时刻和延迟的 `ForecastInputs/ForecastBatch`；`models/acmetrace_multivariate.py` 实现
+> `acmetrace_lightgbm`（`BasePowerForecaster` 的 fit/predict/describe 契约）；
+> `evaluation/acmetrace_multivariate.py` 管理 A/B/C、分组消融、MAPE、图与报告。
+> 正常 `scripts.run_experiment` 按 `experiment_type` 分派，复用 `RunDirectory`、标准 16 列预测和
+> `training.lifecycle` 冻结/哈希/恢复机制。拟合模型额外通过 `load_state_dict` 恢复树状态。
+> 这是 scope=it 的独立任务，未放松 facility 守门函数；原基础模型路径不受影响。
+> 旧通用名称 `lightgbm` 仍是 planned；新注册名称 `acmetrace_lightgbm` 是真实实现。
+
 ## 1. 一句话架构
 
 ```text
@@ -169,6 +178,13 @@ smoke       : 单命令内部依次 finalize → final-test（仅合成数据）
 - `frozen_before_test.json` 写入后不可原地更新，第二次冻结直接报错。
 
 ## 8. 扩展点
+
+新增工程工作流位于 `src/forecasting/`，复用 `ForecastInputs/ForecastBatch`、16 列预测契约及
+`RunDirectory`。`scripts/run_experiment.py` 根据 `experiment_type: power_engineering` 分派到
+全历史训练→验证选型→冻结模型包→重载测试；`scripts/power_engineering.py` 提供 HTTP/JSON、
+观测库、时间滚动回测和独立 GPU 交接。工程候选注册表位于 `forecasting/models.py`，与旧
+研究模型注册表分开，旧 planned 预训练/迁移/融合模块没有因此变为已实现。详见
+[工程接口](POWER_ENGINEERING.md)。
 
 | 想做的事 | 应该落在哪 |
 |---|---|

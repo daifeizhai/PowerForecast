@@ -12,6 +12,10 @@ dynamic = ["dependencies"]
 
 [project.optional-dependencies]
 optional = ["matplotlib>=3.9,<4", "scikit-learn>=1.5,<2"]
+multivariate = ["lightgbm>=4.5,<5", "matplotlib>=3.9,<4", "scikit-learn>=1.5,<2"]
+engineering = ["lightgbm>=4.5,<5", "matplotlib>=3.9,<4", "scikit-learn>=1.5,<2"]
+sequence = ["torch>=2.8,<3"]
+timesfm = ["timesfm>=3.0,<4"]
 # Stage 2 historical-power main model A (Chronos-2 + TiRex-2), CPU only.
 foundation = [
     "torch>=2.4,<3",

@@ -1,0 +1,38 @@
+experiment_type: acmetrace_multivariate
+protocol_id: seren_late_coverage_abc_v1
+seed: 20261030
+output_root: results/runs
+# Explicit exploratory task; upstream facility-training eligibility is unchanged.
+label_boundary_acknowledgement: cluster_it_inferred_units_exploratory
+data:
+  power: data/processed/acmetrace_target_power.parquet
+  features: data/processed/acmetrace_target_features.parquet
+  metadata: data/processed/acmetrace_target_metadata.json
+  raw_root: E:/Data/AcmeTrace
+  job_trace: data/job_trace/trace_seren.csv
+  min_power_coverage: 0.9
+  min_feature_coverage: 0.5
+  min_training_observed_fraction: 0.8
+protocol:
+  study_start: '2023-07-01T00:00:00Z'
+  train_end: '2023-07-24T00:00:00Z'
+  validation_end: '2023-08-01T00:00:00Z'
+  test_end: '2023-08-09T16:00:00Z'
+  context_points: 96
+  train_stride_points: 8
+  evaluation_stride_points: 16
+  reporting_latency_minutes: 15
+horizons:
+  4h: 16
+  24h: 96
+  3d: 288
+mape_threshold_kw: 1.0
+ablations: [gpu, cpu, memory, network, jobs]
+model:
+  lags: [2, 3, 5, 9, 17, 33, 49, 96]
+  rolling: [4, 16, 96]
+  candidates:
+    - {num_leaves: 7, min_data_in_leaf: 100, lambda_l2: 20.0, num_boost_round: 100}
+    - {num_leaves: 15, min_data_in_leaf: 100, lambda_l2: 20.0, num_boost_round: 160}
+diagnostics:
+  correlation_lags: [0, 1, 2, 4, 8, 16, 32, 48, 96]

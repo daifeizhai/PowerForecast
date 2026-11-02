@@ -6,7 +6,7 @@ Public API
 * :data:`MODEL_REGISTRY`, :func:`implemented_models`, :func:`planned_models` and
   :func:`describe_models` are the single source of truth about support status.
 * :class:`SeasonalNaiveForecaster` and :class:`ThreeDayMeanForecaster` are the
-  only real models this round.
+  parameter-free baselines. ``acmetrace_lightgbm`` adds a supervised Seren model.
 * :class:`BasePowerForecaster`, :class:`BaseResourceEncoder`,
   :class:`BaseTargetMapper` and :class:`BaseFusion` are the protocols future
   research modules must satisfy.

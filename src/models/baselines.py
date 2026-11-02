@@ -26,7 +26,7 @@ lifecycle.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, TYPE_CHECKING
 
 import numpy as np
 
@@ -38,6 +38,9 @@ from src.data.contracts import (
 )
 from src.models.interfaces import MODEL_REGISTRY, ModelStatus
 from src.utils import read_json, resolve_path, write_json
+
+if TYPE_CHECKING:
+    from src.models.acmetrace_multivariate import AcmeTraceLightGBM
 
 __all__ = ["SeasonalNaiveForecaster", "ThreeDayMeanForecaster", "build_forecaster"]
 
@@ -358,7 +361,7 @@ _STATE_CONSTRUCTORS: dict[str, type[_ProfileForecaster]] = {
 _IMPLEMENTED_CONSTRUCTORS: dict[str, type[_ProfileForecaster]] = dict(_STATE_CONSTRUCTORS)
 
 
-def build_forecaster(name: str, **params: Any) -> _ProfileForecaster:
+def build_forecaster(name: str, **params: Any) -> _ProfileForecaster | AcmeTraceLightGBM:
     """Build an **implemented** baseline by name.
 
     Planned research interfaces (``lightgbm``, ``power_backbone``,
@@ -385,6 +388,9 @@ def build_forecaster(name: str, **params: Any) -> _ProfileForecaster:
         raise ContractError(
             f"Model {name!r} is registered as {entry.status.value!r} and cannot be built."
         )
+    if name == "acmetrace_lightgbm":
+        from src.models.acmetrace_multivariate import AcmeTraceLightGBM
+        return AcmeTraceLightGBM(**params)
     constructor = _IMPLEMENTED_CONSTRUCTORS.get(name)
     if constructor is None:
         raise ContractError(

@@ -1,0 +1,21 @@
+flowchart LR
+    S["Seren IPMI服务器功率<br/>原生约300秒"] --> SL["15分钟cluster-IT标签<br/>目标功率与历史功率输入"]
+    S --> NS["节点历史IT功率<br/>节点领域适配 / 历史node_tcn辅助监督"]
+    GPU["Seren 17类monitor<br/>GPU、CPU、内存、网络及其他设备指标"] --> SF["聚合运行特征与动态摘要"]
+    GPU --> NF["节点分钟面板<br/>供指定节点路径使用"]
+    JOB["Seren job trace<br/>submit / start / end / gpu_num"] --> EV["按事件时刻重放<br/>活跃、提交、排队、启动活动"]
+    SL --> OP["Seren滚动预测工程"]
+    SF --> OP
+    EV --> OP
+    NF --> AD["可选GPU训练<br/>新基础模型适配 / 历史node_tcn"]
+    NS --> AD
+    NLR["NLR五个功率分量"] --> NL["15分钟分量均值后求和<br/>facility_derived_kw"]
+    NL --> NA["NLR零样本主模型实验<br/>仅历史功率"]
+    M100["M100节点硬件遥测<br/>当前源域配置保留原生15分钟"] --> PANEL["无标签长表面板<br/>字段语义、单位、掩码、覆盖率"]
+    PANEL --> ALIGN["FieldRegistry语义对齐<br/>共享 / 源独有 / 目标独有 / 不可比"]
+    UCC["UCC原生10分钟"] --> UC["审计并保留原生频率<br/>不强造15分钟产品"]
+    ALI["Alibaba GPU事件和机器指标"] --> AC["候选审计<br/>不伪造连续监督序列"]
+    K["Kalos GPU遥测<br/>无匹配cluster-IT标签"] --> KC["候选登记<br/>不并入Seren有监督训练"]
+    GG["Google power_utilization"] --> GC["比例代理任务候选<br/>不能改名为设施kW"]
+    SYN["synthetic配置"] --> SM["合成smoke闭环<br/>synthetic=true / research_result=false"]
+    ALIGN -. "尚未接通算法" .-> FUT["跨源无标签预训练 / 迁移研究"]

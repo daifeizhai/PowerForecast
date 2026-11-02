@@ -1,0 +1,20 @@
+flowchart TB
+    RAW["Seren全部17类monitor<br/>原始15秒观测，设备ID保留"] --> QC["分块流式读取<br/>时间合法且递增、无重复、无inf、限定标签时间跨度"]
+    QC --> VALID["按指标定义有效性<br/>POWER_USAGE非正无效<br/>利用率真实0有效"]
+    VALID --> DEV["设备级15分钟张量<br/>每设备均值 / 标准差 / 缺测"]
+    VALID --> MIN["节点级分钟张量<br/>均值 / 标准差<br/>GPU_UTIL额外高利用率比例"]
+    DEV --> DS["跨设备p10/p90、设备离散度<br/>设备内波动"]
+    MIN --> DY["分钟汇总形成区间动态<br/>末端偏移、前后段趋势"]
+    DS --> SUM["summary.parquet<br/>17类 × 6项 = 102个动态候选字段"]
+    DY --> SUM
+    SUM --> CPU["训练侧筛选后的工程特征<br/>LightGBM / 突变专家"]
+    SUM --> CF["集群基础模型候选特征<br/>训练侧选择，默认最多16项"]
+    MIN --> PANEL["panel.json + 各指标NPY<br/>节点顺序、字段、时间起点、文件清单"]
+    IP["已有IPMI服务器功率缓存"] --> NP["node_power.npy<br/>节点15分钟IT功率与缺测"]
+    PANEL --> FD["新基础模型节点领域适配<br/>分钟字段在各15分钟区间内汇总<br/>训练侧选最多8项"]
+    NP --> FD
+    FD --> NEW["节点共享参数学习<br/>再进入集群分跨度适配"]
+    PANEL -. "显式历史复现" .-> NT["node_tcn<br/>分钟快速编码 + 集群慢序列<br/>节点间均值/最大池化"]
+    NP --> NT
+    NT --> LOSS["集群MAPE主损失<br/>下一时刻节点IT功率辅助MAPE"]
+    DEV -. "仅保留统计，无直接输入该模型" .-> KEEP["设备统计张量不直接送入node_tcn"]

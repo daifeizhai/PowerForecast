@@ -1,0 +1,24 @@
+flowchart TB
+    subgraph NLR[NLR Stage 1 / Stage 2 独立历史功率链路]
+        N0["NLR原始五项分量"] --> N1["prepare_target_power<br/>15分钟均值、完整网格、分量求和、coverage与mask"]
+        N1 --> N2["processed_target_power.parquet<br/>target_metadata / target_quality"]
+        N2 --> N3["analyze_power<br/>曲线、典型日、ACF、爬坡、峰谷、覆盖率"]
+        N2 --> N4["run_power_main<br/>14天历史1344点，D14开发 / D22起测试协议"]
+        N4 --> N5["Chronos-2 P50 / TiRex-2 P50<br/>固定0.5 / 0.5等权融合"]
+        N4 --> N6["前一天同刻 / 前三天均值基线"]
+        N5 --> N7["4h / 8h / 24h / 3d<br/>可选7d；同起点同标签比较"]
+        N6 --> N7
+        N7 --> N8["逐点预测、MAPE/WAPE/MAE/RMSE<br/>origin / daily / improvements / figures"]
+    end
+    subgraph ABC[Seren A/B/C 独立多变量实验]
+        A0["规范Seren功率与运行特征<br/>使用7月以后共同覆盖段"] --> A1["A：仅历史功率<br/>B：功率加GPU<br/>C：功率加全部8项运行特征"]
+        A1 --> A2["C_no_gpu / cpu / memory / network / jobs<br/>加persistence参考"]
+        A2 --> A3["acmetrace_lightgbm<br/>训练选参 → 验证 → 冻结与重载"]
+        A3 --> A4["4h / 24h / 3d<br/>逐行公平性核对、仅MAPE、消融与图表"]
+    end
+    subgraph SMOKE[通用契约与smoke工程链路]
+        S0["synthetic配置与合成数据"] --> S1["DatasetSpec / FeatureSpec / TargetSpec<br/>TraceGrid / Protocol / OriginPlan"]
+        S1 --> S2["ForecastInputs / ForecastBatch<br/>seasonal_naive / three_day_mean"]
+        S2 --> S3["development / finalize / final-test / smoke<br/>冻结凭据、哈希校验、重载、评分复算"]
+        S3 --> S4["synthetic=true<br/>research_result=false"]
+    end

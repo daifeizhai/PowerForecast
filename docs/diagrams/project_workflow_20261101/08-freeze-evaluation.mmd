@@ -1,0 +1,24 @@
+flowchart TB
+    CFG["配置 + 代码哈希 + 数据身份"] --> RUN["创建唯一run目录<br/>manifest、环境、seed、目标定义"]
+    RUN --> TRAIN["训练侧拟合 / 零样本加载 / 导入GPU候选"]
+    TRAIN --> VAL["验证期搜索与比较<br/>每个跨度取最低验证MAPE"]
+    VAL --> RES["验证残差q05 / q95<br/>供服务经验区间使用"]
+    VAL --> CHOICE["确定selected / fallback<br/>emergency_fallback / change_risk"]
+    CHOICE --> SAVE["保存模型状态与必要基础权重"]
+    SAVE --> RESTORE["重新加载<br/>验证前缀预测allclose一致"]
+    RESTORE --> BUNDLE["deploy/bundle.json<br/>模型索引、字段、上下文、跨度、目标、文件SHA256"]
+    RES --> BUNDLE
+    BUNDLE --> FROZEN["frozen_before_test.json<br/>冻结配置、源码、数据身份、选型与bundle哈希"]
+    FROZEN --> VERIFY["核验包与引用文件<br/>丢弃内存训练模型，重新加载"]
+    VERIFY --> TEST["测试回放<br/>各跨度自己的合法尾段<br/>同跨度所有冻结候选使用相同起点与标签"]
+    TEST --> PRED["predictions.parquet<br/>标准16列逐点预测"]
+    PRED --> DISK["从磁盘重新读取预测<br/>与内存计算结果严格核对"]
+    DISK --> SCORE["MAPE + 有效/排除数<br/>origin数、独立标签时间数"]
+    SCORE --> TABLES["metrics.csv<br/>lead_metrics.csv / daily_metrics.csv / ramp_metrics.csv"]
+    SCORE --> FIG["figures/回放曲线<br/>engineering_report.md"]
+    VERIFY --> AUDIT["data_audit / split_audit / test_report<br/>字段筛选、每日数据使用、覆盖、来源清单"]
+    TABLES --> DONE["manifest status=completed<br/>控制台统一结果表"]
+    FIG --> DONE
+    AUDIT --> DONE
+    CFG -. "rolling旁路" .-> FOLDS["扩展窗口时间折<br/>每折重新训练 → 验证选型 → 冻结 → 测试"]
+    FOLDS --> ROLL["results/rolling<br/>fold_metrics、逐点预测、汇总MAPE"]

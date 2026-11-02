@@ -751,6 +751,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=None, help="random seed")
     parser.add_argument("--output", default=None, help="root directory for new run directories")
     parser.add_argument("--list-models", action="store_true", help="print the model registry and exit")
+    parser.add_argument("--results", default=None, help="display saved AcmeTrace comparison: run path or latest")
+    parser.add_argument("--gpu-bundle", default=None, help="returned GPU model bundle for power_engineering configs")
     return parser
 
 
@@ -764,8 +766,51 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("planned (NOT implemented, cannot be selected):")
         for name in planned_models():
             print(f"  - {name}")
+        from src.forecasting.models import MODEL_REGISTRY
+        print("operational engineering candidates (power_engineering config; independent workflow):")
+        for name, description in MODEL_REGISTRY.items():
+            print(f"  - {name}: {description}")
         return 0
     try:
+        if args.results:
+            from scripts.power_engineering import latest_run
+            try:
+                candidate = latest_run(args.output or "results/runs") if args.results == "latest" else resolve_path(args.results)
+                manifest = __import__("json").loads((candidate/"manifest.json").read_text(encoding="utf-8"))
+                if manifest.get("experiment_type") == "power_engineering":
+                    from src.forecasting.pipeline import print_results
+                    print_results(candidate)
+                    return 0
+                if manifest.get("experiment_type") == "gpu_training":
+                    from src.forecasting.gpu import print_training_results
+                    print_training_results(candidate)
+                    return 0
+            except (ContractError, FileNotFoundError):
+                pass
+            from src.evaluation.acmetrace_multivariate import print_results, resolve_results
+            print_results(resolve_results(args.results, args.output or "results/runs"))
+            return 0
+        config = load_experiment_config(args.config)
+        if config.get("experiment_type") == "power_engineering":
+            from src.forecasting.pipeline import run_engineering
+            if any((args.demo, args.model, args.protocol, args.origins, args.context_points, args.horizon, args.phase, args.run_dir, args.frozen_run)):
+                raise ExperimentError("Engineering config defines its own train/validate/freeze/test workflow")
+            if args.output: config["output_root"] = args.output
+            if args.seed is not None: config["seed"] = args.seed
+            run_engineering(config, gpu_bundle=args.gpu_bundle)
+            return 0
+        if args.gpu_bundle:
+            raise ExperimentError("--gpu-bundle requires a power_engineering config")
+        if config.get("experiment_type") == "acmetrace_multivariate":
+            from src.evaluation.acmetrace_multivariate import run_suite
+            if any((args.demo, args.model, args.protocol, args.origins, args.context_points, args.horizon, args.run_dir)):
+                raise ExperimentError("AcmeTrace suite geometry/methods are configured in YAML; incompatible CLI override")
+            if args.output:
+                config["output_root"] = args.output
+            if args.seed is not None:
+                config["seed"] = args.seed
+            run_suite(config, phase=args.phase, frozen_run=args.frozen_run)
+            return 0
         return run_experiment(args)
     except (ContractError, FrozenRunError, ExperimentError, ValueError) as exc:
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)

@@ -1,0 +1,29 @@
+flowchart TB
+    CACHE["已核对的数据缓存 / 可选旧训练包复用"] --> EXPORT["export-gpu<br/>按验证截止与上报延迟裁剪"]
+    EXPORT --> PACK["独立训练包<br/>代码、配置、frame、节点分钟NPY、节点IT功率<br/>training_package.json + SHA256"]
+    PACK --> CHECK["GPU机器验证包哈希与时间范围<br/>拒绝测试数据与未保护文件"]
+    CHECK --> PRE["后端预检<br/>NVIDIA CUDA、依赖版本、微分接口<br/>有限且非零梯度，不更新参数"]
+    PRE --> NODE["节点训练池<br/>分钟字段按各自15分钟区间汇总<br/>仅训练侧筛最多8个字段"]
+    NODE --> NS["节点共享参数领域适配<br/>真实节点IT功率监督<br/>默认遍历全部合法节点窗口一轮"]
+    NS --> DC["每种基础模型的领域检查点"]
+    DC --> HS["分别初始化1 / 16 / 96 / 288点集群任务"]
+    CF["集群训练侧候选字段<br/>按质量与相关性选最多16项"] --> HS
+    HS --> CH["Chronos-2<br/>rank=8 LoRA适配"]
+    HS --> TI["TiRex-2<br/>冻结骨干，仅训练原输出头"]
+    CH --> LOSS["掩码MAPE<br/>集群abs(y)大于1；节点大于0.01"]
+    TI --> LOSS
+    LOSS --> STEP["梯度累积与优化器更新<br/>逐步日志、用时、采样审计"]
+    STEP --> CP["保存step检查点<br/>参数、优化器、随机状态、采样位置、身份哈希"]
+    CP -. "显式恢复，写入新run" .-> STEP
+    STEP --> EV["每50步检查固定32个验证起点<br/>按验证MAPE早停并恢复最佳权重"]
+    EV --> FULL["完整验证：适配模型 vs 原始零样本<br/>同字段、历史、跨度、推理选项、起点"]
+    FULL --> WIN{"适配模型验证MAPE更低？"}
+    WIN -- "是" --> TUNED["保留适配候选"]
+    WIN -- "否" --> ZERO["保留零样本候选"]
+    TUNED --> CPU["导出并用CPU重载核对预测"]
+    ZERO --> CPU
+    CPU --> MID["GPU中间deploy<br/>不含训练数据与优化器<br/>附验证表、日志、恢复检查"]
+    MID --> LOCAL["带回本机 --gpu-bundle<br/>拒绝CPU smoke；校验数据/截止身份"]
+    LOCAL --> REVAL["与CPU树模型、回退及零样本一起重新验证"]
+    REVAL --> FINAL["正常工程完整deploy<br/>冻结后测试，再按固定版本部署"]
+    PACK -. "显式历史复现" .-> OLD["tcn / node_tcn训练<br/>不进入新默认foundation或all"]

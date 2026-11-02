@@ -299,8 +299,8 @@ def test_baseline_save_and_load_roundtrip(tmp_path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_registry_declares_exactly_two_implemented_baselines() -> None:
-    assert implemented_models() == ("seasonal_naive", "three_day_mean")
+def test_registry_declares_baselines_and_supervised_acmetrace_model() -> None:
+    assert implemented_models() == ("seasonal_naive", "three_day_mean", "acmetrace_lightgbm")
     planned = set(planned_models())
     assert {
         "lightgbm",
@@ -313,7 +313,7 @@ def test_registry_declares_exactly_two_implemented_baselines() -> None:
 
     for name in implemented_models():
         assert MODEL_REGISTRY[name].status is ModelStatus.IMPLEMENTED
-        assert MODEL_REGISTRY[name].requires_fit is False
+        assert MODEL_REGISTRY[name].requires_fit is (name == "acmetrace_lightgbm")
     for name in planned_models():
         assert MODEL_REGISTRY[name].status is ModelStatus.PLANNED
         assert name not in implemented_models()

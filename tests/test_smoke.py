@@ -72,7 +72,8 @@ def test_list_models_separates_implemented_from_planned(capsys) -> None:
     assert "seasonal_naive" in implemented
     assert "three_day_mean" in implemented
     assert "lightgbm" in captured
-    assert "lightgbm" not in implemented
+    assert "  - lightgbm\n" not in implemented
+    assert "acmetrace_lightgbm" in implemented
 
 
 def test_real_candidate_dataset_is_blocked_with_a_demo_hint(tmp_path: Path, capsys) -> None:

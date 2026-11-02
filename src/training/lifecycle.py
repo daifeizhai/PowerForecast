@@ -393,4 +393,7 @@ def load_frozen(
             f"Cannot rebuild frozen model {model_name!r} from recorded params {dict(params)!r}: "
             f"{exc}"
         ) from exc
+    restore = getattr(model, "load_state_dict", None)
+    if callable(restore):
+        restore(state)
     return FrozenModel(run_dir=run_dir, model=model, record=record, state=state)

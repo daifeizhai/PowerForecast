@@ -30,3 +30,5 @@ results/*
 
 # Local copies of upstream datasets that must never be committed.
 NLR_Dataset/
+exports/
+.gpu-venv/

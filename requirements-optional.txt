@@ -4,9 +4,9 @@
 -r requirements.txt
 
 matplotlib>=3.9,<4          # optional run figures (must be labelled synthetic/real accordingly)
-scikit-learn>=1.5,<2        # reserved for future fitted baselines / preprocessing
+scikit-learn>=1.5,<2        # optional fitted-model dependencies
 statsmodels>=0.14,<0.15     # reserved for future statistical baselines
-lightgbm>=4,<5              # planned only: never surfaced as a supported model
+lightgbm>=4.5,<5            # implemented acmetrace_lightgbm; generic lightgbm name remains planned
 
 # --- Stage 2 (historical-power main model A) — CPU only, no GPU required -------
 # Verified versions on the delivery machine (Windows 11, Python 3.13, CPU):

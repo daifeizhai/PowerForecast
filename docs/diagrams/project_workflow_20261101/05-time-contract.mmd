@@ -1,0 +1,20 @@
+flowchart TB
+    FRAME["完整15分钟数据网格"] --> CUT["按配置设时间截止<br/>train_end / validation_end / test_end"]
+    CUT --> TR["训练候选窗口<br/>历史与监督标签必须在训练侧合法可用"]
+    CUT --> VA["验证候选窗口<br/>用于选参、早停、选模型与经验残差"]
+    CUT --> TE["测试候选窗口<br/>冻结后回放，标签仅用于评分"]
+    TR --> OR["生成forecast origins<br/>上下文长度L、跨度H、步幅、最低历史覆盖"]
+    VA --> OR
+    TE --> OR
+    OR --> AV["逐字段可用性判断<br/>默认available_at = interval_end + latency<br/>显式available_at不得早于区间结束"]
+    AV --> OK{"available_at ≤ origin？"}
+    OK -- "否" --> NA["屏蔽该值为NaN<br/>保留观测mask与可用时间"]
+    OK -- "是" --> USE["允许作为历史观测"]
+    NA --> INPUT["ForecastInputs<br/>past_power [B,L] + valid mask<br/>past_covariates [B,L,F] + mask + available_at<br/>target_timestamps [B,H]"]
+    USE --> INPUT
+    INPUT --> PRED["predict只接收inputs<br/>输出[B,H]，不接收未来真实标签"]
+    LABEL["未来真实功率[B,H]<br/>target_valid_mask"] --> BATCH["ForecastBatch<br/>inputs与targets分离"]
+    INPUT --> BATCH
+    BATCH --> FIT["fit / 训练损失 / 评价"]
+    CUT --> STAT["全局训练统计同样受截止约束<br/>interval_end + latency ≤ train_end"]
+    STAT --> PARAM["字段筛选、功率尺度、突变阈值、训练范围"]

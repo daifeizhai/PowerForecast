@@ -1,0 +1,27 @@
+flowchart TB
+    DATA["工程frame + feature_registry"] --> FS["只按训练侧可用数据筛字段<br/>至少96个观测、非常量、去极高相关重复"]
+    FS --> AUD["input_feature_selection.csv<br/>保留每个字段入选或剔除原因"]
+    FS --> HIST["按窗口提取历史特征<br/>滞后、滚动统计、缺测比例、距上次观测时间"]
+    HIST --> NORM["功率相关数值按最近历史功率归一"]
+    NORM --> ADD["附加已知信息<br/>预测lead、UTC日内/周内周期编码"]
+    ADD --> PAIR["训练origin × lead样本<br/>保留全部origin；按预算抽取部分lead对<br/>首步始终纳入"]
+    PAIR --> Y["相对残差标签<br/>(未来功率 - 最近功率) / 历史尺度"]
+    Y --> LGB["LightGBM普通回归<br/>L1 + MAPE等价样本权重"]
+    Y --> EXP["突变加权回归专家<br/>变化事件样本提高权重"]
+    Y --> GATE["变化风险二分类门控<br/>阈值来自训练功率变化"]
+    LGB --> BASE["普通未来绝对功率"]
+    EXP --> EP["专家未来绝对功率"]
+    BASE --> MIX["普通预测 + 风险分数 × 专家修正"]
+    EP --> MIX
+    GATE --> MIX
+    POW["仅历史功率、无运行特征"] --> FB["power_fallback树模型"]
+    POW --> PER["persistence<br/>最近可用功率延续"]
+    POW --> SEA["seasonal<br/>历史日周期轮廓"]
+    WEIGHT["本地冻结基础模型权重"] --> ZERO["Chronos-2 / TiRex-2 / TimesFM<br/>按配置启用，缺失明确unavailable"]
+    BASE --> VAL["统一验证origin / 标签 / mask<br/>分跨度计算MAPE"]
+    MIX --> VAL
+    FB --> VAL
+    PER --> VAL
+    SEA --> VAL
+    ZERO --> VAL
+    VAL --> SEL["每跨度选择主模型<br/>另选功率回退、保留persistence与风险模型"]

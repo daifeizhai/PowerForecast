@@ -1,0 +1,10 @@
+flowchart LR
+    S["源域运行指标<br/>已完成部分处理/登记/字段对齐"] -.-> P["PretrainBatch契约<br/>无标签输入容器已实现"]
+    P -. "planned" .-> E["resource_encoder.py<br/>无标签多源表征预训练：仅接口"]
+    E -.-> R["历史运行表征"]
+    R -. "planned" .-> M["target_mapping.py<br/>目标域有监督功率映射：仅接口"]
+    T["目标域历史与监督标签"] -.-> M
+    M -.-> AUX["辅助功率预测：预期输出"]
+    MAIN["已实现的独立历史功率预测路径"] -.-> F["fusion.py<br/>研究主辅融合：仅接口<br/>全局融合权重None"]
+    AUX -.-> F
+    F -.-> FUT["未来融合预测<br/>当前不能产出此链路的实验结论"]

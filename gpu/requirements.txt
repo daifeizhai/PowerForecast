@@ -1,0 +1,13 @@
+numpy>=2.0,<2.4
+pandas>=2.2,<3
+pyarrow>=17,<25
+PyYAML>=6,<7
+lightgbm>=4.5,<5
+scikit-learn>=1.5,<2
+matplotlib>=3.9,<4
+chronos-forecasting==2.3.2
+tirex-2==0.3.0
+transformers>=4.57,<5
+accelerate>=1.0,<2
+peft>=0.17,<0.19
+tensorboard>=2.18,<3

@@ -1,0 +1,28 @@
+flowchart TB
+    DEP["显式选定完整deploy版本"] --> LOAD["ForecastRuntime<br/>校验bundle及模型文件哈希，按需加载模型"]
+    LOAD --> HEALTH["GET /health、/v1/schema、/v1/model<br/>版本、输入契约、字段、目标、跨度"]
+    DIRECT["POST /v1/forecast<br/>请求携带完整集群历史"] --> VALID["JSON请求校验<br/>series_id、时区、15分钟网格、唯一时间、数值范围、目标边界"]
+    ING["POST /v1/observations<br/>已完成且已收到的观测或修订"] --> STORE["SQLite追加版本<br/>series / timestamp / available_at<br/>同可用时刻冲突修订拒绝"]
+    STORE --> AUTO["默认立即预测；predict:false仅写入"]
+    LATEST["POST /v1/forecast/latest<br/>指定series / issued_at / horizons"] --> READ["查询历史版本<br/>只取available_at不晚于起报的最新修订"]
+    AUTO --> READ
+    STORE --> READ
+    READ --> VALID
+    NODE["可选node_observations<br/>node_power_observations"] --> ATTACH["节点输入契约校验<br/>分钟区间/节点功率区间、字段、节点与可用时间"]
+    VALID --> INPUT["与离线一致的build_inputs<br/>不可用观测屏蔽，未知字段忽略并提示"]
+    INPUT --> QUALITY{"逐跨度质量判断"}
+    QUALITY -- "没有可用功率或功率陈旧超过2小时" --> REJECT["拒绝预测，返回错误"]
+    QUALITY -- "历史覆盖不足80%" --> PER["紧急persistence回退"]
+    QUALITY -- "运行指标缺失或必要节点输入缺失" --> FB["验证选定的历史功率回退"]
+    QUALITY -- "功率尺度显著偏离训练范围" --> SHIFT["域偏移标记 + 功率回退"]
+    QUALITY -- "满足输入要求" --> MAIN["该跨度验证选定的主模型"]
+    ATTACH --> MAIN
+    MAIN --> PRED["按冻结跨度推理<br/>校验有限值，非负截断"]
+    PER --> PRED
+    FB --> PRED
+    SHIFT --> PRED
+    LOAD --> QUALITY
+    PRED --> RISK["附加变化风险<br/>独立风险模型或专家风险输出"]
+    RISK --> RANGE["附加验证残差经验上下界<br/>q05 / q95，不保证覆盖率"]
+    RANGE --> JSON["最终JSON<br/>schema_version、issued_at、frequency、model_version、target<br/>forecasts按跨度列出points与data_quality，附warnings"]
+    JSON --> UI["后续前端消费接口<br/>曲线、区间、风险、回退与版本展示"]

@@ -1,11 +1,56 @@
 # PowerForecast
 
+> **2026-11-01训练方向调整**：后续集中Chronos-2 LoRA和TiRex-2输出头适配，TCN只保留历史复现。新流程已实现节点领域适配、分跨度训练、验证MAPE检查点/早停、相同输入零样本对照和恢复信息；正式GPU效果仍待新一轮执行。见[训练说明](docs/FOUNDATION_ADAPTATION.md)。
+>
+> `python -m scripts.power_engineering export-gpu --config configs/experiments/power_foundation_adapt.yaml --output exports/gpu_foundation`
+>
+> 队友在**新导出包**解压目录运行 `powershell -ExecutionPolicy Bypass -File gpu/train.ps1`，默认只训练两种基础模型。
+>
+> 本机新包：[20261101T083410Z_c6aad6.zip](exports/gpu_foundation/20261101T083410Z_c6aad6.zip)（约1.315GB；训练/验证数据约3.94GB，111项文件哈希通过）。新包自身的真实数据CPU两阶段最小训练已验证，尚无新版NVIDIA精度结果。
+
+> **当前工程入口：15 分钟滚动预测**。保留原有 A/B/C 实验；新增完整 AcmeTrace 历史训练、
+> 验证选型/冻结回测、CPU 部署接口、突变专家及独立 NVIDIA 训练包。
+> 使用方法与输入契约见 [POWER_ENGINEERING.md](docs/POWER_ENGINEERING.md)，实施计划见 [ENGINEERING_PLAN.md](docs/ENGINEERING_PLAN.md)。
+>
+> `python -m scripts.run_experiment --config configs/experiments/power_engineering.yaml`
+>
+> `python -m scripts.power_engineering serve --bundle latest`
+>
+> 实际实现及结果见 [工程交付报告](docs/POWER_ENGINEERING_RESULTS.md)：完整 87 天数据网格、27 个候选字段、
+> 四折时间回测、324 项测试及独立 CPU/GPU 交接包。最终窗口下一时刻 MAPE 为 2.525%，
+> 长跨度泛化仍有限，3d 未优于 persistence；完整结果与边界均在报告中。
+
+> **最新：设备与动态增强已实现**。17类Seren原始监控生成约4.37GB节点分钟面板及1.79GB设备统计；
+> 新GPU包含3.94GB训练/验证数据。2026-11-01已核查队友正式GPU训练返回，TCN/节点TCN及Chronos-2 LoRA产物可用；历史回放仅24h改善，未整体替换。见[返回包审计](results/returned_training_audit/20261101_3f5b9f/REVIEW.md)。
+> 完整测试330项通过；增强方案下一时刻MAPE为2.466%，3d为7.944%，但24h退步，尚未证明稳定泛化。
+> 详见 [增强结果](docs/ACMETRACE_RICH_RESULTS.md) 与 [数据、模型及GPU说明](docs/ACMETRACE_RICH.md)。
+>
+> 增强CPU：`python -m scripts.run_experiment --config configs/experiments/power_rich.yaml`
+>
+> 完整Chronos/TiRex：`python -m scripts.run_experiment --config configs/experiments/power_foundation_complete.yaml`
+>
+> `latest` 表示最近完成实验，不代表最优生产版本；实际部署请显式指定审核后的模型包。
+
 **面向算力中心（数据中心 / 超算中心）设施级有功功率（kW）预测的研究工程**
 
 > 当前分支 `research/power-transfer-v2`：在 Stage 1+2（任务书 V2.0）稳定基线 `a98d3df` 上，
 > 接入 **AcmeTrace Seren 目标域数据层**（cluster-IT 功率 + 运行指标 + 作业活动，统一 15 min），
 > 详见 [docs/ACMETRACE_TARGET_V2.md](docs/ACMETRACE_TARGET_V2.md)。
 > 第三至第五阶段（无标签运行指标预训练、功率映射、主辅融合）**仍只保留接口与数据基础，未实现、未声称提升**。
+
+> **新增：AcmeTrace 内部多变量对照实验**。`acmetrace_lightgbm` 已实现历史功率 A、功率+GPU B、
+> 全部运行指标 C 及分组消融；采用 7 月后共同覆盖、严格时间切分、验证选参、冻结重载和 **仅 MAPE** 评价。
+> 这是独立的 Seren **cluster-IT 探索性任务**，功率单位仍未官方核验；不表示跨域迁移或 planned 融合已实现。
+> 方法、命令和实际结果见 [多变量实验报告](docs/ACMETRACE_MULTIVARIATE.md)。
+
+```powershell
+# 可选轻量模型及绘图依赖（不需要 GPU 或基础模型权重）
+python -m pip install -e ".[multivariate]"
+# 默认运行 A/B/C + 五组分组消融 + persistence，4h/24h/3d
+python -m scripts.run_experiment --config configs/experiments/acmetrace_multivariate.yaml
+# 只读展示本套实验的最新统一 MAPE 表，不重新训练
+python -m scripts.run_experiment --results latest
+```
 
 > 分支历史：`research/power-transfer-v1` 已完成《算力中心中短期负荷预测模型开发任务书 V2.0》的
 > **第一阶段（多源数据预处理与特征分析）** 与 **第二阶段（历史功率主模型 A：Chronos-2 + TiRex-2 零样本等权融合）**；

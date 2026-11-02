@@ -1,0 +1,72 @@
+experiment_type: power_engineering
+schema_version: 1
+seed: 20261030
+output_root: results/runs
+dataset_cache: data/processed/operational
+data:
+  power: data/processed/acmetrace_target_power.parquet
+  features: data/processed/acmetrace_target_features.parquet
+  metadata: data/processed/acmetrace_target_metadata.json
+  power_nodes: data/processed/acmetrace_power_15min.parquet
+  power_metadata: data/processed/acmetrace_power_metadata.json
+  raw_root: E:/Data/AcmeTrace
+  job_trace: data/job_trace/trace_seren.csv
+  min_power_coverage: 0.9
+  min_feature_coverage: 0.5
+  min_training_observed_fraction: 0.0
+protocol:
+  train_end: '2023-07-24T00:00:00Z'
+  validation_end: '2023-08-01T00:00:00Z'
+  test_end: '2023-08-09T16:00:00Z'
+  train_stride_points: 1
+  evaluation_stride_points: 1
+  latency_minutes: 15
+  min_history_fraction: 0.8
+horizons:
+  15min: 1
+  4h: 16
+  24h: 96
+  3d: 288
+mape_threshold_kw: 1.0
+contexts:
+- 672
+tree_candidates:
+- num_leaves: 7
+  min_data_in_leaf: 100
+  lambda_l2: 20.0
+  num_boost_round: 100
+foundation:
+  enabled: true
+  models:
+  - chronos2
+  - tirex2
+  weights_cache: D:/AAA_Project/PowerData_Prediction/.model-cache
+  context_points: 672
+  screen_origins: 32
+  cpu_threads: 4
+  features:
+  - gpu_utilization
+  - node_cpu_utilization
+  - node_memory_utilization
+  - node_ib_receive_rate
+  - job_active_gpu_num
+  - job_queued_gpu_num
+  max_inference_ms: null
+  full_validation: true
+gpu:
+  contexts:
+  - 96
+  - 288
+  - 672
+  epochs: 60
+  batch_size: 64
+  patience: 8
+  width: 16
+  learning_rate: 0.001
+service:
+  host: 127.0.0.1
+  port: 8000
+  state_database: results/service/history.sqlite3
+  max_request_rows: 10000
+  max_history_slots: 2048
+max_training_pairs: 60000

@@ -1,5 +1,9 @@
 # 下一阶段研究清单（TODO_RESEARCH）
 
+> 更新：Seren 本地监督多变量模型 `acmetrace_lightgbm` 已实现，见
+> [ACMETRACE_MULTIVARIATE.md](ACMETRACE_MULTIVARIATE.md)。它属于独立 cluster-IT 对照实验，
+> 不实现下述无标签预训练、跨域迁移或通用主辅融合接口；通用 `lightgbm` 名称仍保留 planned。
+
 > 本文件明确列出**本轮未做**的研究内容。凡在此列出的模块，代码里只有接口与 `planned` 状态；调用它们必须抛出有意义的 `NotImplementedError`，任何"看似已训练/已融合"的输出都是不允许的。
 
 ## 1. 本轮已完成 vs 未完成
