@@ -1,4 +1,4 @@
-# 预测优化 v2/v3（含 v4 尝试）：HDSF + 辅助层的稳健化（2026-11-24）
+# 预测优化 v2/v3（含 v4 尝试与 round-3 结构探针）：HDSF + 辅助层的稳健化（2026-11-24）
 
 本轮在统一预测接口（`src/prediction`）内优化 HDSF 与辅助层，目标是**有泛化性**地降低
 15min / 4h / 24h / 3d 四个跨度的 MAPE，尽量压到 5% 以下。方法选择只用 5 个滚动 dev
@@ -9,7 +9,9 @@
 > 纪律下重新选了 level 与辅助层超参（v3，§3 参数 + §4.6、run `20261124T104849Z_340fed`）。
 > v3 **没有改代码**，只改配置参数；v2 的数字保留作为历史记录，生产配置已是 v3。
 > 第三轮（§4.8）用生产语义重新网格 level/aux 并做了 dev 生产确认，增益只有 ~0.02pp 且有
-> 窗口回退，**未采纳**；生产维持 v3。
+> 窗口回退，**未采纳**；生产维持 v3。第三轮随后又做了三个更结构化的 dev-only 探针
+> （§4.9：利用率水平、TimesFM 第 4 成员、1344 点长上下文），均未达到"dev 均值改善且
+> 无窗口回退"的采纳线，**生产仍为 v3**。
 
 ## 1. 约束、接口与模块边界
 
@@ -231,15 +233,55 @@ member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0
 - 结论：**level/aux 超参已到平台期**。继续降低 24h/3d 需要"更准的起报水平（regime/更长上下文）"
   或"能降低 3d 形状下限的成员/结构"，而不是继续在现有规则上网格搜索。
 
+### 4.9 round 3 结构探针：利用率水平、TimesFM 第 4 成员、长上下文（均未采纳）
+
+§4.8 的结论是"超参平台期，需要新信息/新结构"。第三轮随后做了三个结构探针，全部只用 dev
+五窗选型、August 仅诊断，结论都是**不采纳**：
+
+**（1）利用率信号做水平估计（level-lab）**：panel 里的 `aux_gpu/cpu/memory_utilization`
+是 kW 量纲的功率预测（median 743.6 kW），不是利用率预测，因此"用辅助层预测利用率"无法按
+字面构造。退而用原始 gpu/cpu/memory 的因果动量（最近 96/672 均值比）修正水平：12 个候选
+（raw 家族 + aux 隐含水平家族）在 dev 五窗上全部未能同时满足"均值改善 + 最差窗 ≥ −0.05pp"
+（24h 最好 −0.019 但最差 −0.223；3d 最好 −0.024 但最差 −0.448），August 诊断也同向恶化
+（24h 6.11→6.65、3d 6.35→6.79）。机制：利用率动量比与真实水平比的相关性在窗口间**符号翻转**
+（24h +0.08~−0.49；3d −0.84~+0.81），固定乘性规则必然在某些窗口放大误差；且该动量与 v3 的
+`blend/last1` 水平已重复计数。证据 `results/research/level_lab/util/REPORT_round3.md`。
+
+**（2）TimesFM 作为第 4 成员（Lead）**：用生产 672 上下文生成 dev+August 的 TimesFM 预测，
+在 v3 生产栈（equal3 + 因果 level + fixed-α aux）上比较 equal4、三成员 foundation
+（chronos2/tirex2/timesfm）与 `(1−s)·equal3 + s·timesfm`（s=0.10/0.20/0.33）。dev 五窗
+Δ（正=改善）：24h equal4 −0.011（worst −0.109）、tfm0.10 −0.000（worst −0.042）；
+3d equal4 −0.061（worst −0.363）、tfm0.10 −0.018（worst −0.125）；August 同向变差
+（24h 6.1095→6.2092；3d 6.3527→6.3550）。⇒ 不采纳。证据
+`results/research/lead_probe/timesfm_eval.json`、`timesfm/<window>/*.npz`。
+
+**（3）1344 点长上下文（Lead）**：用 5 个滚动窗口跑完整的 1344 上下文生产管线
+（`configs/research/lc_w*.yaml`，evaluation stride=16 降低筛查成本），与冻结 672 panel
+在同一批起报点上对比（`lc_compare.py`）。dev 五窗 Δ（正=改善）：15min −0.024（worst −0.067）；
+4h −0.002（worst −0.157）；24h +0.027（worst −0.112）；3d **+0.239**（worst **−0.224**；
+逐窗 +0.50/−0.22/+0.27/+0.31/+0.34）。再做"672 与 1344 等权成员收缩混合"
+（`lc_blend.py`）：24h blend0.5 = +0.0295/worst −0.0418（过 dev 约束）；3d blend0.25 =
++0.0464/worst −0.0552（差 0.005pp 未过）。机制：长上下文主要改善 chronos2 在 3d 的形状
+（如 dev_w1 chronos2 12.35→10.91），但在 07-05 这样的 regime 台阶窗口（dev_w2）反而更差。
+⇒ 不采纳，原因：(a) 3d 变体未过 dev 最差窗约束；(b) 24h 变体虽过约束，但生产启用需要把
+`context_points` 从全局 672 改成按跨度 1344 —— `ModelInput`/`ForecastInputs`/本地树训练
+都建立在单一 context 契约上，属公共 API 变更且会改变所有跨度（全 1344 已使 15min/4h
+回退）；为 ~0.03pp 承担该结构风险不划算。研究产物与 run 保留可复现。
+
+三个探针后的判断：在 Seren 单站点、单一 target 与 15 分钟上报延迟的现有契约下，v3 已经是
+这一族方法的稳定平台；24h/3d 继续显著下降需要**新的信息源**（更细粒度的负载/温度/调度信号）、
+**更小的上报延迟**，或**跨站点/跨域数据**来验证并改进形状，而不是继续换模型或加大搜索。
+
 ## 5. 与 5% 目标的差距（诚实版）
-下表为 v3 之后的生产数字（5% 目标按测试 MAPE 计）；§4.8 的 v4 候选未采纳，因此生产数字不变：
+
+下表为 v3 之后的生产数字（5% 目标按测试 MAPE 计）；§4.8 的 v4 候选与 §4.9 的结构探针均未采纳，因此生产数字不变：
 
 | 跨度 | v3 August（生产 run） | 5% 目标 | 结论 |
 |---|---|---|---|
 | 15min | 2.58% | 已达成 | — |
 | 4h | 4.32% | 已达成 | — |
-| 24h | 6.08% | 未达成 | oracle 逐起报水平 4.32% 说明水平估计仍是主因；v3 把 level 从 γ=0.10 提高到 0.25 后已从 6.12 降到 6.08，继续提升需要更准的起报水平（regime 检测/更长上下文），单纯加大 γ 会在 dev 窗口回退 |
-| 3d | 6.28% | 未达成 | oracle 水平 5.59%、双成员等权形状下限 5.72%，当前成员结构下 3d<5% 不可达；v3 的 level+aux+pooled 已把 6.45 降到 6.28；dev 窗口（含 07-05 台阶）误差 9~20%，需要更强的 regime 检测或形状成员 |
+| 24h | 6.08% | 未达成 | oracle 逐起报水平 4.32% 说明水平估计仍是主因；v3 把 level 从 γ=0.10 提高到 0.25 后已从 6.12 降到 6.08。第三轮试了利用率动量与 1344 长上下文两条水平/形状路径（§4.9）：前者窗口间符号翻转，后者只有收缩混合勉强过 dev 约束且需改 context 契约，均未采纳；继续提升需要更准的起报水平（regime 检测/新信息源），单纯加大 γ 会在 dev 窗口回退 |
+| 3d | 6.28% | 未达成 | oracle 水平 5.59%、双成员等权形状下限 5.72%，当前成员结构下 3d<5% 不可达；v3 的 level+aux+pooled 已把 6.45 降到 6.28；dev 窗口（含 07-05 台阶）误差 9~20%。第三轮试了 TimesFM 第 4 成员（dev 五窗全回退）与 1344 长上下文（均值 +0.24pp 但 dev_w2 −0.22pp，未过最差窗约束，§4.9），均未采纳 |
 
 ## 6. 代码与配置变更
 
@@ -263,8 +305,16 @@ member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0
   （v4a 五窗生产确认对比）、`scripts/research/lead_probe/member_weight_select.py`
   （equal3 固定成员权重选择，负结果）、`scripts/research/make_v4_configs.py` +
   `configs/research/dev4a_w1..w5.yaml`（dev-only 确认配置）。
+- round 3 结构探针（§4.9，均未采纳）：
+  - 利用率水平：`scripts/research/level_lab/stage5_util.py`、`stage5b_auxlevel.py`、
+    `util_diag.py` → `results/research/level_lab/util/`（`REPORT_round3.md`）。
+  - TimesFM 第 4 成员：`scripts/research/lead_probe/timesfm_member.py`（生成预测到
+    `results/research/lead_probe/timesfm/`）、`timesfm_eval.py` → `timesfm_eval.json`。
+  - 1344 长上下文：`scripts/research/make_lc_configs.py` + `configs/research/lc_w1..w5.yaml`
+    （run 在 `results/research/lc_runs/`）、`lc_compare.py` → `lc_compare.json`、
+    `lc_blend.py` → `lc_blend.json`。
 - 测试：`tests/test_prediction_api.py` 17 passed（新增 hdsf_equal、fixed_alpha、level 三组测试）；
-  v3/v4 未改代码，只有配置参数变化。
+  v3/v4/round-3 探针均未改生产代码，只有配置参数与研究脚本变化。
 
 ## 7. 复现
 
@@ -281,6 +331,14 @@ member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0
 .venv\Scripts\python.exe scripts\research\lead_probe\dev4a_compare.py
 .venv\Scripts\python.exe scripts\research\lead_probe\member_weight_select.py
 
+# round 3 结构探针（§4.9，均未采纳）
+.venv\Scripts\python.exe scripts\research\lead_probe\timesfm_member.py       # 生成 TimesFM 预测
+.venv\Scripts\python.exe scripts\research\lead_probe\timesfm_eval.py         # equal4/share 评估
+.venv\Scripts\python.exe scripts\research\make_lc_configs.py                 # 生成长上下文配置
+#（再对 configs\research\lc_w1..5.yaml 各跑一次 scripts\standard_power.py run）
+.venv\Scripts\python.exe scripts\research\lead_probe\lc_compare.py           # 672 vs 1344
+.venv\Scripts\python.exe scripts\research\lead_probe\lc_blend.py             # 收缩混合
+
 # 生产管线（正式 August）
 .venv\Scripts\python.exe scripts\standard_power.py run --config configs\experiments\standard_acmetrace_v2.yaml
 ```
@@ -288,11 +346,18 @@ member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0
 ## 8. 下一轮建议
 
 0. 现有 level/aux 超参已到平台（§4.8）：生产语义重网格只能带来 ~0.02pp 的 dev 均值增益并伴随
-   单窗回退，等权成员权重也无可行改善。再往下需要新信息/新结构，而不是继续网格搜索。
+   单窗回退，等权成员权重也无可行改善；round 3 的三个结构探针（§4.9）同样没有可采纳的
+   dev-pass 增量。再往下需要新信息源或契约变化，而不是继续网格搜索/换模型。
 1. profile_hybrid 方向已做生产可用性审计（§4.7）：研究增益来自尚未可用的 `origin-15min` 槽，
    在生产可用性契约下反而使 dev 五窗等权回退 +0.0758pp，已放弃。若未来允许更小的上报延迟或
    允许外推最新槽，可再评估；不建议在当前契约下接入。
-2. 24h 起报水平估计的稳健化（regime 检测、更长上下文或 weekday 分解）：v3 的 γ=0.25 已接近
-   dev 网格的安全边界，下一步应改进 level 估计器本身而不是继续加大 γ；目标把 24h 压到 5% 附近。
-3. 3d 形状成员/节点级模型：当前双成员等权形状下限 5.72%，仅靠 level 无法达标。
-4. 跨站点泛化验证（M100 / NLR / UCC）与 GPU 领域适配，避免只在 Seren 单站点过拟合。
+2. 24h 起报水平：v3 的 γ=0.25 已接近 dev 网格安全边界。§4.9 显示 1344 上下文 + 收缩混合
+   （blend0.5）在 dev 五窗勉强满足约束（+0.0295pp，最差窗 −0.0418pp），但生产启用需要
+   "按跨度 context" 的公共契约改动（ModelInput/ForecastInputs/本地树训练都假设单一 context），
+   且会改变所有跨度；建议作为独立特性评估（per-horizon context），而不是为 0.03pp 临时改造。
+   更高杠杆的是 regime/新信息源本身（更细负载信号、更小上报延迟）。
+3. 3d 形状：TimesFM 第 4 成员（§4.9）与 1344 上下文的 3d 变体都未过 dev 最差窗约束；当前
+   双成员等权形状下限 5.72%，仅靠 level 无法达标。若做，需要真正降低 3d 形状下限的新成员
+   （节点级/区域级分解、或跨站点预训练），并先验证 dev 五窗 worst。
+4. 跨站点泛化验证（M100 / NLR / UCC）与 GPU 领域适配，避免只在 Seren 单站点过拟合——
+   这是当前最缺口的一块证据，也是用户强调的"泛化性"的直接检验。
