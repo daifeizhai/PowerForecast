@@ -179,8 +179,26 @@ train_stride=1，与参考协议一致；对比见 `scripts/research/lead_probe/
 最小 0.75/0.75/0.85/0.80（满足 ≥0.5）、起报数 832/817/737/545。v3 只改配置，未改代码，
 `tests/test_prediction_api.py` 17 passed 复核通过。
 
-## 5. 与 5% 目标的差距（诚实版）
+### 4.7 profile_hybrid 生产可用性审计（round 2，未采纳）
 
+member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0.213pp（五窗全正）。本轮把
+`ProfileHybridModel` 移植进生产模型层，并用真实 trainer/`ModelInput` 路径复核，结论是**该收益
+不可迁移到生产契约**，因此已回退全部接线、不进入生产：
+
+- 研究实现的基座是"原始序列最后一格"，即 `origin-15min` 的观测；生产契约由
+  `normalize_frame` 固定 `available_at = slot + 15min(interval) + 15min(latency) = slot+30min`，
+  起报点 `origin` 能用的最新槽是 `origin-30min`。研究候选因此隐式使用了 1 个尚未可用的 15 分钟槽
+  （15 分钟前视），其增益主要来自这个更新的基座。
+- 用生产语义（`SupervisorBatch` + `ModelInput`，NaN 槽按因果前向填充）重新训练/预测后：
+  - 单独成员 dev 五窗 MAPE 3.9145/2.8022/3.0941/2.8248/3.6345，均值 3.2540%（研究 2.836%）；
+  - `equal3' = mean(chronos2, tirex2, profile)` 五窗 3.6765/2.8525/2.5720/2.4854/3.4006，
+    均值 2.9974%，比 `equal3` 的 2.9216% **回退 +0.0758pp**（August：2.5893% → 2.6405%，
+    回退 +0.0512pp）；每一窗都劣于 `hdsf_local` 槽位。
+- 结论：在"只能使用已可用观测"的契约下，profile_hybrid 的 level-neutral 结构不足以弥补失去
+  最新槽的损失；研究结论保留在 `results/research/member_lab/REPORT.md`，生产不启用。
+  （证据读数在 `results/research/lead_probe/profile_port_check.json`。）
+
+## 5. 与 5% 目标的差距（诚实版）
 下表为 v3 之后的生产数字（5% 目标按测试 MAPE 计）：
 
 | 跨度 | v3 August（生产 run） | 5% 目标 | 结论 |
@@ -226,8 +244,9 @@ train_stride=1，与参考协议一致；对比见 `scripts/research/lead_probe/
 
 ## 8. 下一轮建议
 
-1. 接入 profile_hybrid 作为 15min 的 local 成员（dev 已验证 +0.234pp，五窗全正；资产已 1:1 冒烟
-   通过，接入需扩展 local 模型工厂/state/校验）。
+1. profile_hybrid 方向已做生产可用性审计（§4.7）：研究增益来自尚未可用的 `origin-15min` 槽，
+   在生产可用性契约下反而使 dev 五窗等权回退 +0.0758pp，已放弃。若未来允许更小的上报延迟或
+   允许外推最新槽，可再评估；不建议在当前契约下接入。
 2. 24h 起报水平估计的稳健化（regime 检测、更长上下文或 weekday 分解）：v3 的 γ=0.25 已接近
    dev 网格的安全边界，下一步应改进 level 估计器本身而不是继续加大 γ；目标把 24h 压到 5% 附近。
 3. 3d 形状成员/节点级模型：当前双成员等权形状下限 5.72%，仅靠 level 无法达标。
