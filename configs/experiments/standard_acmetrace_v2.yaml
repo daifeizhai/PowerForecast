@@ -53,8 +53,8 @@ auxiliary:
     horizon_overrides:
       15min: 0.25
       4h: 0.25
-      24h: 0.0
-      3d: 0.1
+      24h: 0.15
+      3d: 0.2
   enabled: true
 level_correction:
   enabled: true
@@ -62,16 +62,16 @@ level_correction:
     24h:
       kind: window
       est: blend
-      w: 0.5
-      gamma: 0.1
+      w: 0.4
+      gamma: 0.25
     3d:
       kind: day
       method: day_lw_regime
-      gate: 0.1
+      gate: 0.15
       clip:
       - 0.82
       - 1.22
-      gamma: 0.15
+      gamma: 0.3
 supplemental_training:
   manifest: data/processed/standard_inputs/seren_nodes_train_20261102/training_pool.json
   stride_points: 16

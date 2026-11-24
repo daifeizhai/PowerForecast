@@ -1,9 +1,13 @@
-# 预测优化 v2：HDSF + 辅助层的稳健化（2026-11-24）
+# 预测优化 v2/v3：HDSF + 辅助层的稳健化（2026-11-24）
 
 本轮在统一预测接口（`src/prediction`）内优化 HDSF 与辅助层，目标是**有泛化性**地降低
 15min / 4h / 24h / 3d 四个跨度的 MAPE，尽量压到 5% 以下。方法选择只用 5 个滚动 dev
 窗口（2023-06-19 ~ 08-01 之前的周），August 测试窗口（08-01 16:00Z ~ 08-09 16:00Z）
 只做**一次性确认**，不参与任何选型。所有结论可由 `results/research/**` 下的冻结产物复现。
+
+> 版本说明：v2（§3、§4.1–4.4、run `20261124T094157Z_1683e3`）交付后，第二轮在同一 dev-only
+> 纪律下重新选了 level 与辅助层超参（v3，§3 参数 + §4.6、run `20261124T104849Z_340fed`）。
+> v3 **没有改代码**，只改配置参数；v2 的数字保留作为历史记录，生产配置已是 v3。
 
 ## 1. 约束、接口与模块边界
 
@@ -42,22 +46,29 @@
   （23–01 点最差，24h 23 点 8.27%、3d 0 点 9.98%）；用 oracle 逐起报水平重标后 24h 可到 4.32、
   3d 仍 5.59 ⇒ level 是长跨度最大杠杆，且 3d<5% 需要同时改善形状。
 
-## 3. 最终方法（v2）
+## 3. 最终方法（v3）
 
 1. **主融合 `hdsf_equal`**：保留本地 LightGBM 成员（只用历史功率 + 目标时间索引），与 Chronos-2、
    TiRex-2 一起简单等权 `equal3`；不拟合分段权重或混合系数，验证标签只记录诊断 MAPE。
-2. **辅助层 `fixed_alpha`**：所有字段等权、固定总权重（15min 0.25、4h 0.25、24h 0、3d 0.10），
+2. **辅助层 `fixed_alpha`**：所有字段等权、固定总权重（15min 0.25、4h 0.25、24h 0.15、3d 0.20），
    不使用验证标签挑字段/α；缺字段按可用性逐行回退，缺全部字段严格回到主预测。
-3. **因果水平校正 `level_correction`（冻结规则）**：24h 窗口级 `blend`（`w=0.5`，
-   `γ=0.10`）；3d 日片级 `day_lw_regime`（`gate=0.10`、`clip=[0.82,1.22]`、`γ=0.15`）；
-   15min/4h 不校正。规则在 dev 五窗上选型，August 仅确认一次。
+3. **因果水平校正 `level_correction`**：24h 窗口级 `blend`（`w=0.40`，`γ=0.25`）；3d 日片级
+   `day_lw_regime`（`gate=0.15`、`clip=[0.82,1.22]`、`γ=0.30`）；15min/4h 不校正。
+   规则在 dev 五窗上选型，August 仅确认一次。
+
+| 冻结参数（v3） | 24h | 3d |
+|---|---|---|
+| level 类型 | window / blend，w=0.40，γ=0.25 | day / day_lw_regime，gate=0.15，clip[0.82,1.22]，γ=0.30 |
+| 辅助固定 α | 0.15 | 0.20 |
+| 15min / 4h | 辅助 α=0.25，无 level | 辅助 α=0.25，无 level |
 
 三个组件都作用在“主路径之后”：`main_power` 始终是完整主预测，辅助与 level 只做校正；
-所有参数随配置冻结进 bundle，旧 bundle 行为不变。
+所有参数随配置冻结进 bundle，旧 bundle 行为不变。v3 相对 v2 只改了上表参数（`level_correction`
+与 `auxiliary.selection.horizon_overrides`），代码与接口完全不变。
 
 ## 4. 证据
 
-### 4.1 dev 五窗 + August（离线冻结评估，equal3 基座）
+### 4.1 dev 五窗 + August（v2 离线冻结评估，equal3 基座）
 
 | 跨度 | dev 五窗均值 equal3 → v2 | Δ 均值 | 最差窗 Δ | 改善窗口 | August equal3 → v2 |
 |---|---|---|---|---|---|
@@ -124,14 +135,60 @@ hdsf_equal + fixed_alpha + 冻结 level）在 August 测试窗跑通全链路，
   下一轮首选（收益已量化，见 `results/research/member_lab/REPORT.md`）。
 - **HDSF 向 equal 收缩 / 多窗 hindcast 池化权重**：只能补回一部分，4h/3d 仍不如纯等权。
 
+### 4.6 v3 升级（dev-only 重选 level/aux 超参，2026-11-24 第二轮）
+
+**选型纪律**：只读 5 个 dev 窗口的测试窗（`results/research/panel/dev_w*`，equal3 基座），
+网格搜索 level 参数与固定 α，候选按“dev 均值改善最大、且最差窗不回退超过 −0.05pp（vs equal3）”
+筛选；August 只用同一脚本算诊断值，不参与选择（脚本 `scripts/research/lead_probe/level_v3_select.py`
+→ `level_v3_select.json`）。拒绝的过激候选：24h γ=0.35（dev worst −0.287）、3d γ=0.35
+（worst −0.429）、3d γ=0.30+α=0.10（worst −0.187）。
+
+选型结果（dev 五窗 base equal3：24h 8.8876/10.3125/7.5285/7.2014/10.8268；
+3d 11.4207/19.8163/12.0815/9.7105/12.2814）：
+
+| 跨度 | 选定参数 | dev 均值 Δ vs equal3 | dev 最差窗 Δ | dev 五窗改善 | August 诊断 |
+|---|---|---|---|---|---|
+| 24h | window/blend w=0.40 γ=0.25，α=0.15 | **+0.1867** | **+0.0798** | 5/5 | 6.1119 |
+| 3d | day_lw_regime gate=0.15 γ=0.30，α=0.20 | **+0.6287** | **+0.0694** | 5/5 | 6.3300 |
+
+**dev 五窗生产确认**（用 v3 配置跑完整管线，5 个并行 run，`results/research/dev2_runs/20261124T102911Z_*`；
+train_stride=1，与参考协议一致；对比见 `scripts/research/lead_probe/dev2_v3_compare.py`）：
+
+| 跨度 | 旧生产 dev 均值 | v2 dev 均值 | v3 dev 均值 | v3 vs v2 |
+|---|---|---|---|---|
+| 15min | 2.9207 | 2.9102 | 2.9103 | +0.0001 |
+| 4h | 4.9679 | 4.9182 | 4.9182 | 0 |
+| 24h | 8.9880 | 8.8543 | **8.7582** | −0.0961 |
+| 3d | 13.2593 | 12.6721 | **12.3906** | −0.2815 |
+
+（v3 相对旧生产方法在 w3 的 3d/24h 上有局部回退，因为旧方法在 w3 验证周偶然选到了对测试窗
+有效的辅助权重；v3 相对 equal3 在 24h/3d 上五窗全部改善，这才是选型判据。）
+
+**正式 August 一次性确认**（run `results/runs/20261124T104849Z_340fed`，配置
+`configs/experiments/standard_acmetrace_v2.yaml`，stride 1 + 节点池扩充训练）：
+
+| 跨度 | v2 生产 | v3 生产 | 变化 | 机制 |
+|---|---|---|---|---|
+| 15min | 2.575671 | 2.575671 | 0 | 参数未变 |
+| 4h | 4.316065 | 4.316065 | 0 | 参数未变 |
+| 24h | 6.121298 | **6.076109** | −0.0452 | level 更强（`main_power_no_level` 6.168369 → `main_power` 6.057832）；辅助 α=0.15 在 August 上略反向（+0.0182），但 dev 五窗为正，仍保留 |
+| 3d | 6.447785 | **6.280225** | −0.1676 | level（6.746686 → 6.329937）＋扩充训练验证选中 pooled（11.97340 vs primary_only 12.16264）＋辅助 α=0.20 |
+
+该 run 的 `test_report.json` 五项断言全 true（含 `test_used_for_selection=false`）、
+从 `predictions.parquet` 独立重算 MAPE 与 metrics.csv 完全一致、`effective_weights['main']`
+最小 0.75/0.75/0.85/0.80（满足 ≥0.5）、起报数 832/817/737/545。v3 只改配置，未改代码，
+`tests/test_prediction_api.py` 17 passed 复核通过。
+
 ## 5. 与 5% 目标的差距（诚实版）
 
-| 跨度 | v2 August（生产 run） | 5% 目标 | 结论 |
+下表为 v3 之后的生产数字（5% 目标按测试 MAPE 计）：
+
+| 跨度 | v3 August（生产 run） | 5% 目标 | 结论 |
 |---|---|---|---|
 | 15min | 2.58% | 已达成 | — |
 | 4h | 4.32% | 已达成 | — |
-| 24h | 6.12% | 未达成 | oracle 逐起报水平 4.32% 说明水平估计是主因；若把起报水平误差从 ~4% 降到 ~2%，24h 有望进入 5% 附近 |
-| 3d | 6.45% | 未达成 | oracle 水平 5.59%、双成员等权形状下限 5.72%，当前成员结构下 3d<5% 不可达；dev 窗口（含 07-05 台阶）误差 9~20%，需要更强的 regime 检测或形状成员 |
+| 24h | 6.08% | 未达成 | oracle 逐起报水平 4.32% 说明水平估计仍是主因；v3 把 level 从 γ=0.10 提高到 0.25 后已从 6.12 降到 6.08，继续提升需要更准的起报水平（regime 检测/更长上下文），单纯加大 γ 会在 dev 窗口回退 |
+| 3d | 6.28% | 未达成 | oracle 水平 5.59%、双成员等权形状下限 5.72%，当前成员结构下 3d<5% 不可达；v3 的 level+aux+pooled 已把 6.45 降到 6.28；dev 窗口（含 07-05 台阶）误差 9~20%，需要更强的 regime 检测或形状成员 |
 
 ## 6. 代码与配置变更
 
@@ -144,10 +201,14 @@ hdsf_equal + fixed_alpha + 冻结 level）在 August 测试窗跑通全链路，
 - `src/standardized/model_bridge.py` / `pipeline.py`：传递 `level_correction`；报告融合标签；
   `auxiliary_weights.csv` 增加 `selection_mode`/`alpha_source`，`training_data_usage.json`
   记录辅助选择与 level 配置。
-- 配置：`configs/experiments/standard_acmetrace_v2.yaml`（正式，含节点池扩充训练）、
-  `configs/research/dev2_w1..w5.yaml`（滚动验证，不含扩充训练——节点池截止 07-24，滚动窗口使用
-  会看到未来数据，TrainingPool 会显式拒绝）。
-- 测试：`tests/test_prediction_api.py` 17 passed（新增 hdsf_equal、fixed_alpha、level 三组测试）。
+- 配置：`configs/experiments/standard_acmetrace_v2.yaml`（正式，含节点池扩充训练；参数已是 §3 的
+  v3 值）、`configs/research/dev2_w1..w5.yaml`（滚动验证，不含扩充训练——节点池截止 07-24，
+  滚动窗口使用会看到未来数据，TrainingPool 会显式拒绝）。
+- v3 研究脚本：`scripts/research/lead_probe/level_v3_select.py`（dev-only 网格选型）、
+  `scripts/research/lead_probe/dev2_v3_compare.py`（五窗生产确认对比）；配置生成器
+  `scripts/research/make_v2_configs.py` 已含 v3 参数。
+- 测试：`tests/test_prediction_api.py` 17 passed（新增 hdsf_equal、fixed_alpha、level 三组测试）；
+  v3 未改代码，只有配置参数变化。
 
 ## 7. 复现
 
@@ -155,9 +216,9 @@ hdsf_equal + fixed_alpha + 冻结 level）在 August 测试窗跑通全链路，
 # 单元/接口测试
 .venv\Scripts\python.exe -m pytest tests/test_prediction_api.py -q
 
-# 离线面板与冻结规则（研究线）
-.venv\Scripts\python.exe scripts\research\level_lab\stage4_freeze_confirm.py
-.venv\Scripts\python.exe scripts\research\fusion_lab\final_combo.py
+# v3 选型（dev 五窗）与 dev2 生产确认对比
+.venv\Scripts\python.exe scripts\research\lead_probe\level_v3_select.py
+.venv\Scripts\python.exe scripts\research\lead_probe\dev2_v3_compare.py
 
 # 生产管线（正式 August）
 .venv\Scripts\python.exe scripts\standard_power.py run --config configs\experiments\standard_acmetrace_v2.yaml
@@ -165,7 +226,9 @@ hdsf_equal + fixed_alpha + 冻结 level）在 August 测试窗跑通全链路，
 
 ## 8. 下一轮建议
 
-1. 接入 profile_hybrid 作为 15min 的 local 成员（dev 已验证 +0.234pp，五窗全正）。
-2. 24h regime 检测（07-05 类台阶）与 level 估计的在线稳健化，目标把 24h 压到 5% 附近。
-3. 3d 形状成员/节点级模型：当前形状下限 5.72%，仅靠 level 无法达标。
+1. 接入 profile_hybrid 作为 15min 的 local 成员（dev 已验证 +0.234pp，五窗全正；资产已 1:1 冒烟
+   通过，接入需扩展 local 模型工厂/state/校验）。
+2. 24h 起报水平估计的稳健化（regime 检测、更长上下文或 weekday 分解）：v3 的 γ=0.25 已接近
+   dev 网格的安全边界，下一步应改进 level 估计器本身而不是继续加大 γ；目标把 24h 压到 5% 附近。
+3. 3d 形状成员/节点级模型：当前双成员等权形状下限 5.72%，仅靠 level 无法达标。
 4. 跨站点泛化验证（M100 / NLR / UCC）与 GPU 领域适配，避免只在 Seren 单站点过拟合。

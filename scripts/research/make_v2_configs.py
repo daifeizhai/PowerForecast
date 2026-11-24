@@ -23,17 +23,20 @@ def v2_config(*, output_root: str, windows: bool) -> dict:
     config["level_correction"] = {
         "enabled": True,
         "horizons": {
-            # frozen on dev_w1..w5 only (2026-11-24); August confirmed once.
-            "24h": {"kind": "window", "est": "blend", "w": 0.5, "gamma": 0.10},
-            "3d": {"kind": "day", "method": "day_lw_regime", "gate": 0.10,
-                   "clip": [0.82, 1.22], "gamma": 0.15},
+            # Selected on dev_w1..w5 only (2026-11-24 v3 grid, see
+            # results/research/lead_probe/level_v3_select.json); August confirmed
+            # once. Rule: max dev five-window mean gain subject to every dev window
+            # improving by >= 0.05pp.
+            "24h": {"kind": "window", "est": "blend", "w": 0.40, "gamma": 0.25},
+            "3d": {"kind": "day", "method": "day_lw_regime", "gate": 0.15,
+                   "clip": [0.82, 1.22], "gamma": 0.30},
         },
     }
     config.setdefault("auxiliary", {})["selection"] = {
         "mode": "fixed_alpha",
         "fields": "all_present_equal",
         "alpha": 0.25,
-        "horizon_overrides": {"15min": 0.25, "4h": 0.25, "24h": 0.0, "3d": 0.1},
+        "horizon_overrides": {"15min": 0.25, "4h": 0.25, "24h": 0.15, "3d": 0.20},
     }
     config["auxiliary"]["enabled"] = True
     config["supplemental_training"] = {
