@@ -1,4 +1,4 @@
-# 预测优化 v2/v3：HDSF + 辅助层的稳健化（2026-11-24）
+# 预测优化 v2/v3（含 v4 尝试）：HDSF + 辅助层的稳健化（2026-11-24）
 
 本轮在统一预测接口（`src/prediction`）内优化 HDSF 与辅助层，目标是**有泛化性**地降低
 15min / 4h / 24h / 3d 四个跨度的 MAPE，尽量压到 5% 以下。方法选择只用 5 个滚动 dev
@@ -8,6 +8,8 @@
 > 版本说明：v2（§3、§4.1–4.4、run `20261124T094157Z_1683e3`）交付后，第二轮在同一 dev-only
 > 纪律下重新选了 level 与辅助层超参（v3，§3 参数 + §4.6、run `20261124T104849Z_340fed`）。
 > v3 **没有改代码**，只改配置参数；v2 的数字保留作为历史记录，生产配置已是 v3。
+> 第三轮（§4.8）用生产语义重新网格 level/aux 并做了 dev 生产确认，增益只有 ~0.02pp 且有
+> 窗口回退，**未采纳**；生产维持 v3。
 
 ## 1. 约束、接口与模块边界
 
@@ -198,8 +200,39 @@ member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0
   最新槽的损失；研究结论保留在 `results/research/member_lab/REPORT.md`，生产不启用。
   （证据读数在 `results/research/lead_probe/profile_port_check.json`。）
 
+### 4.8 v4 尝试：生产语义一致的 level/aux 再调参（round 3，未采纳）
+
+第三轮在没有新数据/新结构的前提下，先修正了选型口径：v3 的离线选型用"按行标量辅助均值"近似
+生产融合，而生产 `apply_policies` 是逐单元格（每行都有自己的可用字段/权重）。用逐单元格语义
+重算后，v3 的参数与网格最优点是自洽的，但存在一档更优小步；因此按 dev-only 纪律重新网格：
+
+- 网格（仅 dev_w1..w5；August 只做诊断）：24h `window/blend` w∈{.2..6}×γ∈{.15..35}×α∈{0,.05..25}；
+  3d `day_lw_regime` gate∈{.05,.1,.15,.2}×γ∈{.2..4}×α∈{.1..3}；15min/4h 不动。
+- v4a 候选：24h 辅助 α 0.15→0.20（γ/w/估计器不变）；3d γ 0.30→0.35、辅助 α 0.20→0.25。
+- dev 五窗生产确认（5 个 run 在 `results/research/dev4a_runs/20261124T122612Z_*`，
+  对比读数 `results/research/lead_probe/dev4a_compare.json`）：
+
+| 跨度 | v3 dev 均值 | v4a dev 均值 | 改善 | 最差窗口 |
+|---|---|---|---|---|
+| 15min | 2.9103 | 2.9103 | 0 | 0 |
+| 4h | 4.9182 | 4.9182 | 0 | 0 |
+| 24h | 8.7581 | 8.7414 | +0.0167 | **−0.0421**（w5 10.6477→10.6898） |
+| 3d | 12.3906 | 12.3749 | +0.0157 | **−0.0529**（w3 11.9685→12.0153） |
+
+- 同时验证了固定成员权重方向（`scripts/research/lead_probe/member_weight_select.py`）：在
+  equal3 的 3 成员单纯形上按 dev 五窗选固定权重，15min 最好仅 +0.005（August 诊断 −0.005）、
+  4h +0.009（August −0.025）、24h +0.018 但最差窗 −0.067、3d +0.044 但最差窗 −0.42 且
+  August −0.15 ⇒ 没有满足"dev 改善且无窗口回退"的权重，等权成员仍最优。
+- **决策：不采纳 v4a。** 理由：(1) dev 均值增益 ≤0.02pp，且 24h/3d 都出现单窗回退（3d 超过
+  预设 −0.05pp 约束）；(2) August 已用于 v3 的一次性确认，如果为了这 0.02pp 重跑 August 再按
+  结果选版本，就是用测试集做选型，违反协议；(3) 离线 August 诊断方向也显示 24h 略差、3d 略好，
+  净收益接近 0。研究产物（`configs/research/dev4a_w*.yaml`、`make_v4_configs.py`、
+  `dev4a_compare.py`、`level_v4_select.py`、`member_weight_select.py`）保留可复现。
+- 结论：**level/aux 超参已到平台期**。继续降低 24h/3d 需要"更准的起报水平（regime/更长上下文）"
+  或"能降低 3d 形状下限的成员/结构"，而不是继续在现有规则上网格搜索。
+
 ## 5. 与 5% 目标的差距（诚实版）
-下表为 v3 之后的生产数字（5% 目标按测试 MAPE 计）：
+下表为 v3 之后的生产数字（5% 目标按测试 MAPE 计）；§4.8 的 v4 候选未采纳，因此生产数字不变：
 
 | 跨度 | v3 August（生产 run） | 5% 目标 | 结论 |
 |---|---|---|---|
@@ -225,8 +258,13 @@ member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0
 - v3 研究脚本：`scripts/research/lead_probe/level_v3_select.py`（dev-only 网格选型）、
   `scripts/research/lead_probe/dev2_v3_compare.py`（五窗生产确认对比）；配置生成器
   `scripts/research/make_v2_configs.py` 已含 v3 参数。
+- round 3（§4.8，未采纳）研究脚本与配置：`scripts/research/lead_probe/level_v4_select.py`
+  （逐单元格辅助语义的 level/aux 重网格）、`scripts/research/lead_probe/dev4a_compare.py`
+  （v4a 五窗生产确认对比）、`scripts/research/lead_probe/member_weight_select.py`
+  （equal3 固定成员权重选择，负结果）、`scripts/research/make_v4_configs.py` +
+  `configs/research/dev4a_w1..w5.yaml`（dev-only 确认配置）。
 - 测试：`tests/test_prediction_api.py` 17 passed（新增 hdsf_equal、fixed_alpha、level 三组测试）；
-  v3 未改代码，只有配置参数变化。
+  v3/v4 未改代码，只有配置参数变化。
 
 ## 7. 复现
 
@@ -238,12 +276,19 @@ member-lab 的 15min 候选在研究报告里是 dev 五窗 +0.234pp、August +0
 .venv\Scripts\python.exe scripts\research\lead_probe\level_v3_select.py
 .venv\Scripts\python.exe scripts\research\lead_probe\dev2_v3_compare.py
 
+# round 3：生产语义 level/aux 重网格、v4a 五窗生产确认、成员权重负结果
+.venv\Scripts\python.exe scripts\research\lead_probe\level_v4_select.py
+.venv\Scripts\python.exe scripts\research\lead_probe\dev4a_compare.py
+.venv\Scripts\python.exe scripts\research\lead_probe\member_weight_select.py
+
 # 生产管线（正式 August）
 .venv\Scripts\python.exe scripts\standard_power.py run --config configs\experiments\standard_acmetrace_v2.yaml
 ```
 
 ## 8. 下一轮建议
 
+0. 现有 level/aux 超参已到平台（§4.8）：生产语义重网格只能带来 ~0.02pp 的 dev 均值增益并伴随
+   单窗回退，等权成员权重也无可行改善。再往下需要新信息/新结构，而不是继续网格搜索。
 1. profile_hybrid 方向已做生产可用性审计（§4.7）：研究增益来自尚未可用的 `origin-15min` 槽，
    在生产可用性契约下反而使 dev 五窗等权回退 +0.0758pp，已放弃。若未来允许更小的上报延迟或
    允许外推最新槽，可再评估；不建议在当前契约下接入。
