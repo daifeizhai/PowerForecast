@@ -6,10 +6,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.data.contracts import ContractError
+from src.data.contracts import ContractError, LabelOrigin, TargetKind, TargetScope, TargetSpec
 from src.data.loaders import assert_not_raw_path, read_table
-from src.forecasting.contracts import STEP, build_inputs, timestamp
 from src.prediction import FEATURES
+from src.standardized.time_grid import STEP, timestamp
 from src.utils import config_digest, read_json, resolve_path, sha256_file, write_json
 
 POWER = "total_power_kw"
@@ -26,6 +26,18 @@ DEFAULT_TARGET = {
     "unit_verified": False, "measurement_boundary": "User-supplied total-power channel",
     "sampling_semantics": "Mean active power over [timestamp, timestamp + 15min)",
 }
+
+
+def validate_target_metadata(label):
+    """Check physical label provenance at ingestion, outside ModelInput."""
+    TargetSpec(
+        kind=TargetKind.ACTIVE_POWER,
+        scope=TargetScope(label.get("target_scope", "it")),
+        unit="kW",
+        label_origin=LabelOrigin(label.get("label_origin", "component_sum")),
+        measurement_boundary=label["measurement_boundary"],
+        sampling_semantics=label["sampling_semantics"],
+    )
 
 
 def protect_output(output, inputs=(), raw_root=None):
@@ -190,6 +202,7 @@ def load_dataset(config):
     target = {**DEFAULT_TARGET, **sidecar.get("target", {}), **config.get("target", {})}
     if target["name"] != POWER or target["unit"] != "kW":
         raise ContractError("标准目标名称固定为total_power_kw，标准单位固定为kW。")
+    validate_target_metadata(target)
     meta = {"schema_version": 1, "dataset_id": data.get("dataset_id", source.stem),
             "domain_id": data.get("series_id", data.get("dataset_id", source.stem)),
             "label": target, "feature_registry": {name: {"unit": "percent", "min": 0, "max": 100} for name in FEATURES},
@@ -212,14 +225,6 @@ def load_dataset(config):
     receipt = {"identity": identity, "audit": audit, "files": {name: sha256_file(cache / name) for name in ("frame.parquet", "metadata.json", "data_audit.json")}}
     write_json(cache / "complete.json", receipt)
     return frame, meta, receipt, cache
-
-
-def internal_frame(frame):
-    return frame.rename(columns={POWER: "power_kw", POWER + "__available_at": "power_kw__available_at"})
-
-
-def inputs_for(frame, meta, origins, horizon, context, latency_minutes):
-    return build_inputs(internal_frame(frame), origins, horizon, context, FEATURES, latency_minutes, meta)
 
 
 def truth(frame, origins, horizon):

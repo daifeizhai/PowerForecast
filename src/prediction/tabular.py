@@ -11,8 +11,7 @@ from typing import Any, Sequence
 import numpy as np
 import pandas as pd
 
-from src.data.contracts import ContractError, ForecastBatch, ForecastInputs
-from src.models.interfaces import ModelStatus
+from src.data.contracts import ContractError, ForecastBatch, ForecastInputs, ModelStatus
 
 
 def mape_score(actual: Any, predicted: Any, valid: Any, threshold_kw: float) -> dict:

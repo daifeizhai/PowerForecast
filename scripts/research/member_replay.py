@@ -93,7 +93,7 @@ def main() -> None:
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     config = manifest["config"]
     protocol = config["protocol"]
-    frame, meta, _, _ = load_dataset(config)
+    frame, _, _, _ = load_dataset(config)
     latency = int(protocol.get("latency_minutes", 15))
     deploy = run_dir / "deploy"
     model_dir = deploy / "model" if (deploy / "model" / "model.json").is_file() else deploy
@@ -125,7 +125,7 @@ def main() -> None:
             print(f"[replay] {horizon}: no origins, skipped")
             continue
         origins_ns = origins.astype(np.int64)
-        inputs = model_input(frame, meta, origins_ns, config)
+        inputs = model_input(frame, origins_ns, config)
         output = forecaster.predict(inputs, diagnostics=True, ablations=False)
         forecast = output.forecasts[horizon]
         comps = dict(forecast.components)

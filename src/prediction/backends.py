@@ -10,27 +10,6 @@ import pandas as pd
 from src.data.contracts import ContractError, ForecastBatch, ForecastInputs
 from src.prediction.tabular import ResidualTreeRegressor as AcmeTraceLightGBM, last_observed
 from src.prediction.tabular import history_features
-from src.utils import config_digest
-
-MODEL_REGISTRY = {
-    "persistence": "CPU last available power",
-    "seasonal": "CPU previous-day same-slot power",
-    "lightgbm": "CPU multivariate residual tree model",
-    "jump_expert": "CPU learned change gate and change-weighted expert",
-    "tcn": "full multivariate sequence; CPU inference, optional NVIDIA training",
-    "node_tcn": "shared minute node encoder + cluster TCN; node-power auxiliary supervision",
-    "chronos2": "offline Chronos-2 with past-only multivariate covariates",
-    "tirex2": "offline TiRex-2; past-only covariates and optional output-head adaptation",
-    "timesfm": "offline TimesFM 2.5 historical-power forecaster",
-}
-
-
-def foundation_forecast_identity(model, horizon, context):
-    """Cache only genuinely identical weights, fields and frozen horizons."""
-    maximum = max(int(horizon), int(model.max_horizon))
-    state = model.state_dict()
-    state["context_points"] = context
-    return maximum, config_digest({"model": state, "forecast_horizon": maximum})
 
 
 def finite_history(inputs: ForecastInputs) -> np.ndarray:

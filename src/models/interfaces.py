@@ -26,7 +26,6 @@ The registry can be cross-checked against ``configs/models/baselines.yaml`` with
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Protocol, runtime_checkable
 
@@ -36,6 +35,7 @@ from src.data.contracts import (
     ContractError,
     ForecastBatch,
     ForecastInputs,
+    ModelStatus,
     PretrainBatch,
 )
 
@@ -57,14 +57,6 @@ __all__ = [
 # ---------------------------------------------------------------------------
 # status and public protocols
 # ---------------------------------------------------------------------------
-
-
-class ModelStatus(str, Enum):
-    """Whether a registered model can actually be executed this round."""
-
-    IMPLEMENTED = "implemented"
-    PLANNED = "planned"
-    UNAVAILABLE = "unavailable"
 
 
 @runtime_checkable

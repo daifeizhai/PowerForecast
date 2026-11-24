@@ -40,38 +40,8 @@ python -m scripts.standard_power serve --bundle results/runs/20261124T104849Z_34
 >
 > 新数据只需修改 `configs/experiments/standard_power.yaml` 的输入路径、列映射、单位和时间切分，
 > 然后执行 `python -m scripts.run_experiment --config configs/experiments/standard_power.yaml`。
-> 默认不再读取AcmeTrace作业、节点分钟面板或原始盘；下方保留历史研究与训练路线的说明。
 
-> **2026-11-01训练方向调整**：后续集中Chronos-2 LoRA和TiRex-2输出头适配，TCN只保留历史复现。新流程已实现节点领域适配、分跨度训练、验证MAPE检查点/早停、相同输入零样本对照和恢复信息；正式GPU效果仍待新一轮执行。见[训练说明](docs/FOUNDATION_ADAPTATION.md)。
->
-> `python -m scripts.power_engineering export-gpu --config configs/experiments/power_foundation_adapt.yaml --output exports/gpu_foundation`
->
-> 队友在**新导出包**解压目录运行 `powershell -ExecutionPolicy Bypass -File gpu/train.ps1`，默认只训练两种基础模型。
->
-> 本机新包：[20261101T083410Z_c6aad6.zip](exports/gpu_foundation/20261101T083410Z_c6aad6.zip)（约1.315GB；训练/验证数据约3.94GB，111项文件哈希通过）。新包自身的真实数据CPU两阶段最小训练已验证，尚无新版NVIDIA精度结果。
-
-> **当前工程入口：15 分钟滚动预测**。保留原有 A/B/C 实验；新增完整 AcmeTrace 历史训练、
-> 验证选型/冻结回测、CPU 部署接口、突变专家及独立 NVIDIA 训练包。
-> 使用方法与输入契约见 [POWER_ENGINEERING.md](docs/POWER_ENGINEERING.md)，实施计划见 [ENGINEERING_PLAN.md](docs/ENGINEERING_PLAN.md)。
->
-> `python -m scripts.run_experiment --config configs/experiments/power_engineering.yaml`
->
-> `python -m scripts.power_engineering serve --bundle latest`
->
-> 实际实现及结果见 [工程交付报告](docs/POWER_ENGINEERING_RESULTS.md)：完整 87 天数据网格、27 个候选字段、
-> 四折时间回测、324 项测试及独立 CPU/GPU 交接包。最终窗口下一时刻 MAPE 为 2.525%，
-> 长跨度泛化仍有限，3d 未优于 persistence；完整结果与边界均在报告中。
-
-> **最新：设备与动态增强已实现**。17类Seren原始监控生成约4.37GB节点分钟面板及1.79GB设备统计；
-> 新GPU包含3.94GB训练/验证数据。2026-11-01已核查队友正式GPU训练返回，TCN/节点TCN及Chronos-2 LoRA产物可用；历史回放仅24h改善，未整体替换。见[返回包审计](results/returned_training_audit/20261101_3f5b9f/REVIEW.md)。
-> 完整测试330项通过；增强方案下一时刻MAPE为2.466%，3d为7.944%，但24h退步，尚未证明稳定泛化。
-> 详见 [增强结果](docs/ACMETRACE_RICH_RESULTS.md) 与 [数据、模型及GPU说明](docs/ACMETRACE_RICH.md)。
->
-> 增强CPU：`python -m scripts.run_experiment --config configs/experiments/power_rich.yaml`
->
-> 完整Chronos/TiRex：`python -m scripts.run_experiment --config configs/experiments/power_foundation_complete.yaml`
->
-> `latest` 表示最近完成实验，不代表最优生产版本；实际部署请显式指定审核后的模型包。
+旧版滚动工程、节点 TCN、基础模型 GPU 适配和节点面板动态增强的代码与命令保存在 `工程` 分支。历史结果可查阅[工程交付报告](docs/POWER_ENGINEERING_RESULTS.md)和[设备与动态增强结果](docs/ACMETRACE_RICH_RESULTS.md)。
 
 **面向算力中心（数据中心 / 超算中心）设施级有功功率（kW）预测的研究工程**
 

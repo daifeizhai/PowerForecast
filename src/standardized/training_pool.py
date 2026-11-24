@@ -5,9 +5,9 @@ import numpy as np
 import pandas as pd
 
 from src.data.contracts import ContractError
-from src.forecasting.contracts import STEP, timestamp
-from src.standardized.data import POWER, normalize_frame
+from src.standardized.data import POWER, normalize_frame, validate_target_metadata
 from src.standardized.model_bridge import training_batches
+from src.standardized.time_grid import STEP, timestamp
 from src.utils import read_json, resolve_path, sha256_file
 
 
@@ -44,6 +44,7 @@ class TrainingPool:
             raise ContractError('训练池采样步长必须为正整数。')
         if self.record.get('schema_version') != 1 or self.record.get('frequency') != '15min':
             raise ContractError('训练池需要schema_version=1和15min频率。')
+        validate_target_metadata(self.record['target'])
         if timestamp(self.record['train_end']) != timestamp(config['protocol']['train_end']):
             raise ContractError('训练池截止与本次训练截止不一致；不能复用跨边界数据。')
         if self.record['latency_minutes'] != config['protocol'].get('latency_minutes', 15):
@@ -74,8 +75,7 @@ class TrainingPool:
                 continue
             nodes += 1
             count += len(origins)
-            meta = {'dataset_id': item['series_id'], 'domain_id': item['series_id'], 'label': self.record['target']}
-            yield from training_batches(frame, meta, origins, horizon, self.config)
+            yield from training_batches(frame, origins, horizon, self.config)
             if nodes % 25 == 0:
                 print(f'[扩充训练] {horizon}: 已读取{nodes}条序列、{count:,}个窗口', flush=True)
         if not count:

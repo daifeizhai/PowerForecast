@@ -58,11 +58,11 @@ def main() -> int:
             continue
         try:
             config = load_config(ROOT / config_path)
-            frame, meta, _receipt, _cache = load_dataset(config)
+            frame, _, _, _ = load_dataset(config)
             master = load_panel(window, "15min").origins
             origins = pd.DatetimeIndex(master)
             maximum = int(max(config["horizons"].values()))
-            inputs = model_input(frame, meta, origins, config)
+            inputs = model_input(frame, origins, config)
             backend = inputs._backend_inputs(maximum)
             model = FoundationModel(
                 "timesfm",

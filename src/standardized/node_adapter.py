@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 
 from src.data.contracts import ContractError
-from src.forecasting.contracts import STEP, iso, timestamp
 from src.standardized.data import POWER, protect_output
+from src.standardized.time_grid import STEP, iso, timestamp
 from src.utils import read_json, resolve_path, sha256_file, write_json
 
 NODE_FIELDS = {'GPU_UTIL': 'gpu_utilization', 'NODE_CPU_UTILIZATION': 'cpu_utilization',

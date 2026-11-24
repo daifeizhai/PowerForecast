@@ -9,15 +9,13 @@ import pandas as pd
 
 from src.data.contracts import ContractError
 from src.evaluation.artifacts import PREDICTION_COLUMNS, RunDirectory
-from src.forecasting.contracts import HORIZONS, STEP, timestamp
-from src.standardized.data import FEATURES, POWER, inputs_for, load_dataset, plan_origins, protect_output, truth
-from src.prediction import PowerForecaster, PowerModelTrainer
+from src.prediction import HORIZONS, PowerForecaster, PowerModelTrainer
+from src.standardized.bundle import TYPE, verify_bundle
+from src.standardized.data import FEATURES, POWER, load_dataset, plan_origins, protect_output, truth
 from src.standardized.metrics import score
 from src.standardized.model_bridge import method_config, model_input, supervised_batch, training_batches
+from src.standardized.time_grid import STEP, timestamp
 from src.utils import PROJECT_ROOT, config_digest, environment_report, read_json, resolve_path, sha256_file, write_json
-
-TYPE = "standard_power"
-
 
 def validate_config(config):
     if config.get("experiment_type") != TYPE or config.get("schema_version") != 1:
@@ -41,28 +39,6 @@ def validate_config(config):
         raise ContractError("MAPE近零阈值必须非负且有限。")
     if not isinstance(config.get("batch_size", 8), int) or config.get("batch_size", 8) < 1:
         raise ContractError("batch_size必须为正整数。")
-
-
-def verify_bundle(path):
-    root = resolve_path(path)
-    record = read_json(root / "bundle.json")
-    if record.get("experiment_type") != TYPE or record.get("schema_version") not in (1, 2):
-        raise ContractError("需要标准后端的完整deploy，不能直接使用旧GPU中间包。")
-    for relative, expected in record["files"].items():
-        file = (root / relative).resolve()
-        if root not in file.parents or not file.is_file() or sha256_file(file) != expected:
-            raise ContractError(f"模型包文件缺失、越界或哈希不一致：{relative}")
-    if record['schema_version'] == 1:
-        states = list(record['main_states'].values()) + [p for entries in record['auxiliary_states'].values() for p in entries.values()]
-        if any(state not in record['files'] for state in states):
-            raise ContractError('模型包有未受哈希保护的状态引用。')
-    else:
-        method_root = (root / record['method_path']).resolve()
-        if root not in method_root.parents or (method_root / 'model.json').relative_to(root).as_posix() not in record['files']:
-            raise ContractError('独立模型路径越界或未受哈希保护。')
-    if 'metadata.json' not in record['files']:
-        raise ContractError('元数据未受哈希保护。')
-    return record
 
 
 def predictions_frame(run, meta, origins, horizon_name, horizon, model, prediction, frame):
@@ -111,7 +87,7 @@ def run_standard(config):
         write_json(run.path / 'source_hashes.json', sources)
         trainer = PowerModelTrainer(method_config(config))
         val_master = plan_origins(frame, config, 'validation', 1)
-        validation_inputs = model_input(frame, meta, val_master, config)
+        validation_inputs = model_input(frame, val_master, config)
         print(f'[主功率验证] {len(val_master)}个起点；通过统一模型API计算', flush=True)
         trainer.prepare_validation(validation_inputs)
         feature_audit, weight_rows, plans, validation_rows, training_reports = [], [], [], [], []
@@ -124,9 +100,9 @@ def run_standard(config):
             if (indices < 0).any():
                 raise ContractError('验证起点不在公共主预测窗口。')
             print(f'[模型训练/校准] {name}, 训练起点={len(train_origins)}, 验证起点={len(origins)}', flush=True)
-            trainer.fit(name, training_batches(frame, meta, train_origins, name, config),
+            trainer.fit(name, training_batches(frame, train_origins, name, config),
                         additional_batches=pool.batches(name) if pool else None)
-            report = trainer.calibrate(supervised_batch(frame, meta, origins, name, config, config['protocol']['validation_end']))
+            report = trainer.calibrate(supervised_batch(frame, origins, name, config, config['protocol']['validation_end']))
             training_reports.append({key: report[key] for key in ('horizon', 'selected_training_candidate', 'training_candidates', 'hdsf_local_fit')
                                      if key in report})
             feature_audit.extend({'horizon': name, **row} for row in report['features'])
@@ -175,7 +151,7 @@ def run_standard(config):
         verify_bundle(bundle)
         test_master = plan_origins(frame, config, 'test', 1)
         print(f'[冻结模型测试] {len(test_master)}个起点；评价层仅接收ModelOutput', flush=True)
-        result = restored.predict(model_input(frame, meta, test_master, config), diagnostics=True, ablations=True)
+        result = restored.predict(model_input(frame, test_master, config), diagnostics=True, ablations=True)
         predictions, effective_rows = [], []
         for name, horizon in config['horizons'].items():
             origins = plan_origins(frame, config, 'test', horizon)

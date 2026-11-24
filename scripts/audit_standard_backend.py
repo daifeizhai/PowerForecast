@@ -11,10 +11,10 @@ import urllib.request
 import numpy as np
 import pandas as pd
 
-from src.forecasting.contracts import STEP, iso
+from src.standardized.bundle import verify_bundle
 from src.standardized.data import FEATURES, POWER
 from src.standardized.runtime import ForecastRuntime, create_server
-from src.standardized.pipeline import verify_bundle
+from src.standardized.time_grid import STEP, iso
 from src.utils import make_run_id, read_json, resolve_path, sha256_file, write_json
 
 

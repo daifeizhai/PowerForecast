@@ -69,6 +69,14 @@ class AuditStatus(str, Enum):
     UNVERIFIED = "unverified"
 
 
+class ModelStatus(str, Enum):
+    """Whether an advertised model can be executed."""
+
+    IMPLEMENTED = "implemented"
+    PLANNED = "planned"
+    UNAVAILABLE = "unavailable"
+
+
 class TargetKind(str, Enum):
     ACTIVE_POWER = "active_power"
     POWER_UTILIZATION = "power_utilization"

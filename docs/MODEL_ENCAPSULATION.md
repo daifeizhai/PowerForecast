@@ -1,12 +1,12 @@
 # 预测模型的输入、输出与封装边界
 
-更新：2026-11-02。当前开发分支：`工程`。
+本文同时适用于 `工程` 和 `工程-前后端融合`。融合分支的网页启动示例固定使用 Seren v3 冻结模型包。
 
 模型可以理解为一个函数：**历史总功率＋可选利用率＋起报时间 → 未来15分钟功率序列**。
 数据集名称、CSV路径、原始列名、时间聚合、HTTP请求和MAPE报告都放在函数外面。
 主预测、辅助模型、融合权重、缺字段处理和历史不足回退放在函数里面。
 
-当前默认数学方法保持简单：Chronos-2/TiRex-2历史功率等权主预测，加GPU/CPU/内存单字段辅助修正。辅助总权重由验证MAPE确定，最高0.5；全部辅助缺失时严格回到纯功率主预测。本次首先调整代码责任划分，不把封装重构本身当作精度提升。
+通用实验默认使用 Chronos-2 与 TiRex-2 等权主预测。融合分支的 Seren v3 模型包配置为 `hdsf_equal`，将两种基础模型与本地 LightGBM 等权融合，并应用冻结的功率水平校正与利用率辅助权重。全部辅助缺失时回到主功率预测。
 
 ## 1. 项目代码中的边界
 
@@ -33,17 +33,17 @@ flowchart TB
 
 | 部分 | 代码位置 | 负责什么 | 不负责什么 |
 |---|---|---|---|
-| 数据接入 | `src/standardized/data.py`、`adapters.py` | 识别/映射字段、单位、时区、只聚合到15分钟、覆盖与可用性过滤 | 基础模型选择、融合公式、测试后调权重 |
+| 数据接入 | `src/standardized/data.py`、`time_grid.py`、`csv_input.py`、`adapters.py` | 识别/映射字段、单位、时区、只聚合到15分钟、覆盖与可用性过滤 | 基础模型选择、融合公式、测试后调权重 |
 | 接口转换 | `src/standardized/model_bridge.py` | 将合法历史窗口转成`ModelInput`，将离线标签转成`SupervisedBatch` | 计算预测、判断哪个模型更好 |
 | **模型核心** | **`src/prediction/`** | **基础模型、辅助树模型、字段质量、融合、回退、训练校准、模型状态** | **读取数据集、HTTP、原始字段解析、测试评分与图表** |
 | 实验编排 | `src/standardized/pipeline.py` | 按时间切分、调用公开Trainer/Forecaster、冻结运行证据、组织对照 | 拆开模型重新组合权重或另写一套预测逻辑 |
 | 结果评价 | `src/standardized/metrics.py`及pipeline | 从落盘预测独立复算MAPE，输出每日/lead/缺字段表 | 将测试标签传回预测器或用于选择冻结参数 |
-| JSON/HTTP服务 | `src/standardized/runtime.py` | 请求校验、调用同一预测器、输出响应 | 实现另一套主模型/辅助模型/融合/回退 |
+| JSON/HTTP服务 | `src/standardized/runtime.py`、`bundle.py` | 模型包完整性校验、历史请求接入、调用同一预测器、输出响应 | 实现另一套主模型/辅助模型/融合/回退 |
 
 依赖只能从应用层指向模型层。模型层不导入`standardized`、`evaluation`、`training`或`scripts`。
 共享的`src/data/contracts.py`是数值/物理契约，`src/utils.py`与离线权重定位器是通用工具，属于允许复用的基础设施；它们不是数据集适配器。
 
-原`src/forecasting/models.py`和`src/models/acmetrace_multivariate.py`保留兼容导入，实际公共数学实现已迁入`src/prediction/backends.py`、`tabular.py`。旧类标识用于历史状态恢复，不代表新模型读取AcmeTrace数据。
+融合分支在 `model_bridge.py` 直接从标准化历史构造 `ModelInput`，在离线训练时单独构造 `SupervisedBatch`。旧 `src/forecasting/` 工程流程在 `工程` 分支保留；共享主预测和轻量回归实现位于 `src/prediction/backends.py`、`tabular.py`。
 
 ## 2. 对外稳定的模型API
 
@@ -219,7 +219,7 @@ deploy/
 
 `model/`不包含训练/验证/测试表、实际标签、数据集路径、时间切分、HTTP代码或结果报告。数据身份、运行源码哈希、切分和MAPE仍由外层run保存。
 
-这里的独立模型目录是**模型状态与权重边界**，不是自带Python解释器的可执行软件。运行仍需`src/prediction`、通用契约/工具及第三方依赖；本轮开发不自动生成部署ZIP。
+独立模型目录保存模型状态与权重。运行环境提供 `src/prediction`、通用契约、工具及第三方依赖。融合分支的 `scripts.standard_power export` 只打包网页预测入口、运行依赖和冻结模型包。标准训练与实验入口在源码仓库运行。
 
 保存不允许覆盖已有目录，也不能写到原始数据或输入权重目录中。新模型格式与后端封套版本分开：模型格式1，应用封套2。旧标准后端封套1仍可只读加载；不会原地改写旧权重、预测或指标。
 

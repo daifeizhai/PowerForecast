@@ -11,12 +11,12 @@ import numpy as np
 import pandas as pd
 
 from src.data.contracts import ContractError
-from src.forecasting.contracts import STEP, iso, timestamp
+from src.prediction import HORIZONS, PowerForecaster
+from src.standardized.bundle import TYPE, verify_bundle
 from src.standardized.csv_input import MAX_OBSERVATIONS, read_csv_history
-from src.standardized.data import FEATURES, POWER, normalize_frame, protect_output
-from src.prediction import PowerForecaster
+from src.standardized.data import FEATURES, POWER, normalize_frame, protect_output, validate_target_metadata
 from src.standardized.model_bridge import model_input
-from src.standardized.pipeline import TYPE, verify_bundle
+from src.standardized.time_grid import STEP, iso, timestamp
 from src.utils import PROJECT_ROOT, make_run_id, read_json, resolve_path, sha256_file, write_json
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -26,6 +26,22 @@ WEB_ASSETS = {
     "/assets/powerforecast.js": ("powerforecast.js", "text/javascript; charset=utf-8"),
 }
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
+RUNTIME_FILES = (
+    "scripts/__init__.py",
+    "scripts/standard_power.py",
+    "src/__init__.py",
+    "src/utils.py",
+    "src/data/__init__.py",
+    "src/data/contracts.py",
+    "src/data/loaders.py",
+    "src/standardized/__init__.py",
+    "src/standardized/bundle.py",
+    "src/standardized/csv_input.py",
+    "src/standardized/data.py",
+    "src/standardized/model_bridge.py",
+    "src/standardized/runtime.py",
+    "src/standardized/time_grid.py",
+)
 
 
 def input_schema():
@@ -39,7 +55,7 @@ def input_schema():
             "properties": {"schema_version": {"const": 1}, "series_id": {"type": "string", "minLength": 1},
                 "issued_at": {"type": "string", "format": "date-time"},
                 "horizons": {"type": "array", "minItems": 1, "uniqueItems": True,
-                             "items": {"enum": ["15min", "4h", "24h", "3d"]}},
+                             "items": {"enum": list(HORIZONS)}},
                 "observations": {"type": "array", "minItems": 1, "maxItems": MAX_OBSERVATIONS,
                     "items": {"type": "object", "required": ["timestamp", POWER], "properties": fields,
                               "additionalProperties": True}}},
@@ -51,6 +67,7 @@ class ForecastRuntime:
         self.root = resolve_path(bundle)
         self.record = verify_bundle(self.root)
         self.meta = read_json(self.root / "metadata.json")
+        validate_target_metadata(self.meta["label"])
         self.config = self.record["config"]
         self.predictor = PowerForecaster.load(self.root / self.record["method_path"] if self.record["schema_version"] == 2 else self.root)
         self.lock = RLock()
@@ -100,7 +117,7 @@ class ForecastRuntime:
             latency_minutes=self.config["protocol"].get("latency_minutes", 15))
         if (frame.index >= origin).any():
             raise ContractError("历史观测必须早于issued_at，不能输入未来观测。")
-        inputs = model_input(frame, self.meta, [origin], self.config)
+        inputs = model_input(frame, [origin], self.config)
         output = self.predictor.predict(inputs, horizons=requested)
         answers = {}
         for name, forecast in output.forecasts.items():
@@ -180,13 +197,15 @@ def export_backend(bundle, output="exports/standard_backend"):
     root = protect_output(output, [source / "bundle.json"]) / make_run_id()
     root.mkdir(parents=True, exist_ok=False)
     shutil.copytree(source, root / "deploy")
-    for folder in ("src", "scripts"):
-        for path in (PROJECT_ROOT / folder).rglob("*.py"):
-            dest = root / path.relative_to(PROJECT_ROOT)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, dest)
-    if WEB_ROOT.is_dir():
-        shutil.copytree(WEB_ROOT, root / WEB_ROOT.relative_to(PROJECT_ROOT))
+    predictor_files = (PROJECT_ROOT / "src/prediction").glob("*.py")
+    for source_file in [*(PROJECT_ROOT / name for name in RUNTIME_FILES), *predictor_files]:
+        dest = root / source_file.relative_to(PROJECT_ROOT)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source_file, dest)
+    for filename, _ in WEB_ASSETS.values():
+        destination = root / WEB_ROOT.relative_to(PROJECT_ROOT) / filename
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(WEB_ROOT / filename, destination)
     model = PowerForecaster.load(source / record['method_path'] if record['schema_version'] == 2 else source)
     dependencies = ['pyarrow>=17,<25', *model.runtime_requirements()]
     model.close()
@@ -195,7 +214,7 @@ def export_backend(bundle, output="exports/standard_backend"):
         "```sh\npython -m pip install -r requirements-runtime.txt\npython -m scripts.standard_power serve --bundle deploy\n```\n\n"
         "打开 http://127.0.0.1:8000/ 上传 CSV 并下载预测。JSON 接口为 GET /v1/schema 和 POST /v1/forecast。\n"
         "总功率必需，GPU/CPU/内存利用率可省略。\n"
-        "不需要原始数据、训练集、测试集或原机器的缓存目录。\n", encoding="utf-8")
+        "此应用包用于网页、HTTP 和 JSON 文件预测。训练和实验命令在源码仓库运行。\n", encoding="utf-8")
     write_json(root / "package.json", {"experiment_type": TYPE, "contains_training_or_test_data": False,
         "files": {str(p.relative_to(root)).replace("\\", "/"): sha256_file(p) for p in root.rglob("*") if p.is_file()}})
     verify_bundle(root / "deploy")

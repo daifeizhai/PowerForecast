@@ -4,6 +4,8 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -11,11 +13,14 @@ import pytest
 import yaml
 
 from src.data.contracts import ContractError
-from src.forecasting.contracts import STEP, iso
-from src.standardized.data import FEATURES, POWER, inputs_for, load_dataset, normalize_frame, plan_origins, protect_output
-from src.standardized.models import apply_policies, calibrate, field_quality, make_main
-from src.standardized.pipeline import run_standard, verify_bundle
+from src.prediction import PowerModelTrainer
+from src.prediction.fusion import apply_policies, calibrate
+from src.standardized.bundle import verify_bundle
+from src.standardized.data import FEATURES, POWER, load_dataset, normalize_frame, plan_origins, protect_output
+from src.standardized.model_bridge import method_config, model_input
+from src.standardized.pipeline import run_standard
 from src.standardized.runtime import ForecastRuntime, export_backend
+from src.standardized.time_grid import STEP, iso
 from src.utils import read_json
 
 
@@ -118,16 +123,17 @@ def test_available_time_cannot_leak_to_inputs_and_training_boundaries(tmp_path):
     raw = raw_frame()
     raw["gpu_utilization__available_at"] = raw.timestamp + pd.Timedelta(days=30)
     raw.to_parquet(c["data"]["path"], index=False)
-    frame, meta, _, _ = load_dataset(c)
+    frame, _, _, _ = load_dataset(c)
     origin = frame.index[200]
-    x = inputs_for(frame, meta, [origin], 16, 96, 15)
-    assert x.past_power_valid[0, -2] and not x.past_power_valid[0, -1]
-    assert not x.past_covariate_mask[:, :, 0].any()
+    x = model_input(frame, [origin], c)
+    assert np.isfinite(x.past_total_power_kw[0, -2]) and np.isnan(x.past_total_power_kw[0, -1])
+    assert np.isnan(x.past_features["gpu_utilization"]).all()
     changed = frame.copy()
-    changed.loc[origin:, [POWER, *FEATURES]] = 1e12
-    xx = inputs_for(changed, meta, [origin], 16, 96, 15)
-    np.testing.assert_array_equal(x.past_power_kw, xx.past_power_kw)
-    np.testing.assert_array_equal(x.past_covariates, xx.past_covariates)
+    changed.loc[origin - STEP:, [POWER, *FEATURES]] = 1e12
+    xx = model_input(changed, [origin], c)
+    np.testing.assert_array_equal(x.past_total_power_kw, xx.past_total_power_kw)
+    for field in FEATURES:
+        np.testing.assert_array_equal(x.past_features[field], xx.past_features[field])
     train = plan_origins(frame, c, "train", 16)
     assert train[-1] + 16 * STEP + pd.Timedelta(minutes=15) <= pd.Timestamp("2024-01-07")
 
@@ -170,13 +176,20 @@ def test_output_and_cache_corruption_guards(tmp_path):
         protect_output(tmp_path, [c["data"]["path"]])
 
 
+def test_target_metadata_rejects_utilization_as_power(tmp_path):
+    c = config(tmp_path)
+    c["target"] = {"label_origin": "power_utilization"}
+    with pytest.raises(ContractError, match="label_origin=power_utilization"):
+        load_dataset(c)
+
+
 def test_default_models_are_both_foundations_without_silent_substitution(tmp_path):
     from src.utils import load_config
     c = load_config("configs/experiments/standard_power.yaml")
     assert c["main"]["models"] == ["chronos2", "tirex2"]
     c["main"]["weights_cache"] = str(tmp_path / "empty_weights")
     with pytest.raises(FileNotFoundError):
-        make_main("chronos2", c, 16)
+        PowerModelTrainer(method_config(c))
 
 
 @pytest.fixture(scope="module")
@@ -233,7 +246,24 @@ def test_relocated_export_needs_no_training_inputs_and_detects_tampering(complet
     output = export_backend(path / "deploy", tmp_path / "portable")
     assert (output / "requirements-runtime.txt").exists()
     assert not list(output.rglob("*.parquet"))
-    ForecastRuntime(output / "deploy")
+    assert (output / "src/standardized/web/index.html").is_file()
+    assert not (output / "src/standardized/pipeline.py").exists()
+    assert not (output / "scripts/run_experiment.py").exists()
+    raw = raw_frame(96)
+    origin = raw.timestamp.iloc[-1] + 2 * STEP
+    raw.timestamp = raw.timestamp.map(iso)
+    source = tmp_path / "request.json"
+    source.write_text(json.dumps({"issued_at": iso(origin), "observations": raw.to_dict("records")}), encoding="utf-8")
+    response = tmp_path / "response.json"
+    dependencies = [entry for entry in sys.path if Path(entry).name.lower() == "site-packages"]
+    launcher = f"import runpy, sys; sys.path.extend({dependencies!r}); runpy.run_module('scripts.standard_power', run_name='__main__')"
+    child = subprocess.run(
+        [sys.executable, "-IB", "-c", "import sys; sys.path.insert(0, '.'); " + launcher,
+         "forecast", "--bundle", "deploy", "--input", str(source), "--output", str(response)],
+        cwd=output, capture_output=True, timeout=90,
+    )
+    assert child.returncode == 0, child.stderr.decode("utf-8", errors="replace")
+    assert read_json(response)["forecasts"]["15min"]["points"][0]["interval_start"] == iso(origin)
     model = next((output / "deploy/model/models").glob("*.json"))
     model.write_text("{}", encoding="utf-8")
     with pytest.raises(ContractError, match="哈希"):

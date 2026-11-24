@@ -7,8 +7,8 @@ import io
 import pandas as pd
 
 from src.data.contracts import ContractError
-from src.forecasting.contracts import STEP
 from src.standardized.data import FIELDS, POWER, parse_times
+from src.standardized.time_grid import STEP
 
 MAX_OBSERVATIONS = 10_000
 CSV_FIELDS = {"timestamp", "available_at", *FIELDS, *(f"{field}__available_at" for field in FIELDS)}
