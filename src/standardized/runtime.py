@@ -109,7 +109,9 @@ def create_server(bundle, host="127.0.0.1", port=8000):
             if self.path == "/v1/schema":
                 return self.reply(200, input_schema())
             if self.path == "/v1/model":
-                return self.reply(200, {name: runtime.record[name] for name in ("model_version", "target", "input_fields", "main_weights")})
+                details = {name: runtime.record[name] for name in ("model_version", "target", "input_fields", "main_weights")}
+                details['main_fusion'] = runtime.predictor.config.main_fusion
+                return self.reply(200, details)
             return self.reply(404, {"error": "Unknown endpoint"})
 
         def do_POST(self):

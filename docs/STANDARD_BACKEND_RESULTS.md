@@ -92,12 +92,12 @@ NLR目标仍为五项分表之和`facility_derived_kw`，不是独立设施总�
 完整审计：[audit.json](../results/standard_backend_audit/20261102T060039Z_9a4d8f/audit.json)。可重复命令：
 
 ```powershell
-python -m scripts.audit_standard_backend --run results/runs/20261102T053125Z_ace25d --exported exports/standard_backend/20261102T055730Z_4c38ac
+python -m scripts.audit_standard_backend --run results/runs/20261102T053125Z_ace25d
 ```
 
-## 4. 可搬移后端包与继续调整
+## 4. 开发阶段与继续调整
 
-CPU后端包：[`20261102T055730Z_4c38ac.zip`](../exports/standard_backend/20261102T055730Z_4c38ac.zip)，803508339 bytes，约766.3MiB。包含两种基础模型权重、辅助树模型、运行源码、依赖和`START.md`，不含训练/测试数据；实际解压目录已通过重载与预测检查。先前验收导出保留，交付使用此最终包。
+项目仍在后端开发阶段。用户要求删除本轮CPU后端打包产物，两份ZIP及对应导出目录均已删除；源码、原始模型、预测、MAPE和历史验收审计保留。前述搬移加载检查描述当时的实际验收结果，不表示当前仍有待交付包。后续只有用户明确要求时才打包。
 
 ```powershell
 # 固定指定本轮Seren结果；不会误读其他兼容验证

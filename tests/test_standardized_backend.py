@@ -263,6 +263,55 @@ def test_normal_entrypoint_missing_input_has_readable_error(tmp_path, capsys):
     assert "missing.csv" in capsys.readouterr().err
 
 
+def test_hdsf_standard_cli_freezes_and_replays_all_horizons(tmp_path, capsys):
+    from scripts.run_experiment import main
+
+    raw = raw_frame(96 * 24)
+    c = config(tmp_path, raw)
+    c['main'] = {'models': ['persistence', 'seasonal'], 'fusion': 'hdsf'}
+    c['horizons'] = {'15min': 1, '4h': 16, '24h': 96, '3d': 288}
+    c['protocol'].update(validation_end='2024-01-17T00:00:00Z', test_end='2024-01-25T00:00:00Z',
+                         evaluation_stride_points=16, train_stride_points=16)
+    path = tmp_path / 'config.yaml'
+    path.write_text(yaml.safe_dump(c, sort_keys=False), encoding='utf-8')
+    assert main(['--config', str(path)]) == 0
+    run = next(Path(c['output_root']).iterdir())
+    assert main(['--results', str(run)]) == 0
+    assert 'HDSF' in capsys.readouterr().out
+
+    state = read_json(run / 'deploy/model/model.json')
+    assert set(state['hdsf_states']) == set(c['horizons'])
+    for horizon, expected_segments in zip(c['horizons'], (1, 1, 2, 6)):
+        entry = state['hdsf_states'][horizon]
+        assert len(entry['calibration']['with_local']) == expected_segments
+        assert read_json(run / 'deploy/model' / entry['local'])['params']['features'] == []
+    assert read_json(run / 'test_report.json')['restored_before_test']
+    assert not read_json(run / 'test_report.json')['test_used_for_selection']
+    assert read_json(run / 'deploy/bundle.json')['main_fusion'] == 'hdsf'
+
+    runtime = ForecastRuntime(run / 'deploy')
+    origin = pd.Timestamp('2024-01-17')
+    history = raw[(raw.timestamp >= origin - 96 * STEP) & (raw.timestamp < origin)].copy()
+    history.timestamp = history.timestamp.map(iso)
+    payload = {'issued_at': iso(origin), 'observations': history.to_dict('records')}
+    reply = runtime.forecast(payload)
+    power_only = runtime.forecast({**payload, 'observations': history[['timestamp', POWER]].to_dict('records')})
+    predictions = pd.read_parquet(run / 'predictions.parquet')
+    for horizon, forecast in reply['forecasts'].items():
+        matching = predictions[(predictions.origin_timestamp == origin) & (predictions.horizon == horizon)]
+        assert forecast['effective_weights']['main'] >= .5
+        assert power_only['forecasts'][horizon]['effective_weights']['main'] == 1.
+        for method, curve in (('standard_power', forecast), ('hdsf', power_only['forecasts'][horizon])):
+            expected = matching.loc[matching.model == method, 'predicted']
+            assert len(expected) == c['horizons'][horizon]
+            np.testing.assert_allclose([point[POWER] for point in curve['points']], expected, rtol=1e-6)
+
+    state_path = run / 'deploy/model' / state['hdsf_states']['24h']['local']
+    state_path.write_text('{}', encoding='utf-8')
+    with pytest.raises(ContractError, match='哈希'):
+        ForecastRuntime(run / 'deploy')
+
+
 def test_http_schema_forecast_and_bad_request(completed):
     import threading
     import urllib.error

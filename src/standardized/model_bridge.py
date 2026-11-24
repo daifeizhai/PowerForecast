@@ -14,7 +14,8 @@ def method_config(config):
         main_models=tuple(config['main']['models']), weights_cache=config['main'].get('weights_cache', 'models/cache'),
         checkpoints=config['main'].get('checkpoints', {}), cpu_threads=config['main'].get('cpu_threads', 4),
         batch_size=config.get('batch_size', 8), seed=config['seed'], mape_threshold_kw=config['mape_threshold_kw'],
-        min_history_fraction=config['protocol'].get('min_history_fraction', .8), auxiliary=config.get('auxiliary', {}))
+        min_history_fraction=config['protocol'].get('min_history_fraction', .8), auxiliary=config.get('auxiliary', {}),
+        main_fusion=config['main'].get('fusion', 'equal'), level_correction=config.get('level_correction', {}))
 
 
 def model_input(frame, meta, origins, config):

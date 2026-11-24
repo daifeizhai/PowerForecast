@@ -12,8 +12,10 @@ import numpy as np
 
 from src.data.contracts import ContractError
 from src.prediction.backends import FoundationModel, ProfileModel
-from src.prediction.contracts import (FEATURES, HORIZONS, STEP_NS, HorizonForecast, ModelConfig, ModelInput, ModelOutput, readonly, freeze)
+from src.prediction.contracts import (FEATURES, HORIZONS, STEP_NS, HorizonForecast, ModelConfig, ModelInput, ModelOutput, readonly, freeze, thaw)
 from src.prediction.fusion import apply_policies, field_quality
+from src.prediction.hdsf import HDSFWeights
+from src.prediction.level import correct as correct_levels, resolve_config as resolve_level_config
 from src.prediction.persistence import load_backend, save_backend, verify_files
 from src.prediction.tabular import last_observed
 from src.utils import config_digest, read_json, sha256_file, write_json
@@ -55,7 +57,7 @@ class PowerForecaster:
     """
 
     def __init__(self, config: ModelConfig, *, main_models=None, auxiliaries=None, policies=None,
-                 main_weights=None, model_version='development'):
+                 main_weights=None, hdsf_states=None, model_version='development'):
         if not isinstance(config, ModelConfig):
             raise ContractError('预测器仅接受ModelConfig，不接受数据集/HTTP/实验配置。')
         self.config = config
@@ -64,10 +66,20 @@ class PowerForecaster:
             raise ContractError('模型状态成员与ModelConfig不一致。')
         self._auxiliary = {h: dict(v) for h, v in (auxiliaries or {}).items()}
         self._policies = dict(policies or {})
+        self._hdsf = dict(hdsf_states or {})
+        if hdsf_states is not None:
+            expected = set(config.horizons) if config.main_fusion != 'equal' else set()
+            if set(self._hdsf) != expected or any(
+                tuple(weights.members) != config.main_models or weights.horizon != HORIZONS[h]
+                or local.kind != 'lightgbm' or local.params['features']
+                for h, (weights, local) in self._hdsf.items()
+            ):
+                raise ContractError('冻结的HDSF状态、成员或本地模型与约定不一致。')
         self._main_weights = dict(main_weights or {n: 1 / len(config.main_models) for n in config.main_models})
         if set(self._main_weights) != set(self._main) or any(not np.isfinite(v) or v < 0 for v in self._main_weights.values()) or not np.isclose(sum(self._main_weights.values()), 1):
             raise ContractError('主模型权重必须匹配模型、非负并归一。')
         self.model_version = model_version
+        self._level = resolve_level_config(config.level_correction, config.horizons, config.context_points)
         self._lock = RLock()
         identities = {}
         for name, model in self._main.items():
@@ -78,7 +90,8 @@ class PowerForecaster:
             identities[name] = state
         self._signature = config_digest({'models': identities, 'member_order': list(self._main),
                                          'context': config.context_points, 'maximum_horizon': config.maximum_horizon,
-                                         'weights': self._main_weights})
+                                         'weights': self._main_weights, 'fusion': config.main_fusion,
+                                         'level_correction': thaw(config.level_correction)})
 
     def _validate(self, inputs):
         if not isinstance(inputs, ModelInput) or inputs.context_points != self.config.context_points:
@@ -101,14 +114,37 @@ class PowerForecaster:
                 LOG.info('模型%s预测进度 %s/%s', model.kind, min(offset + self.config.batch_size, inputs.batch_size), inputs.batch_size)
         return np.concatenate(chunks)
 
+    def _forecast_members(self, inputs):
+        self._validate(inputs)
+        if (inputs.history_valid_fraction < self.config.min_history_fraction).any():
+            raise ContractError('主模型诊断需要足够功率覆盖；普通predict会显式回退。')
+        components = {name: self._run(self._main[name], inputs, self.config.maximum_horizon) for name in self.config.main_models}
+        main = sum(components[n] * weight for n, weight in self._main_weights.items())
+        return MainPrediction(main, components, self._signature, inputs.power_signatures())
+
+    def _predict_hdsf(self, horizon, inputs, members, diagnostics=False):
+        if horizon not in self._hdsf:
+            raise ContractError('HDSF必须先完成该跨度的验证校准。')
+        weights, model = self._hdsf[horizon]
+        local = self._run(model, inputs, HORIZONS[horizon])
+        return weights.predict(members.components, local, diagnostics=diagnostics)
+
+    def _level_primary(self, horizon, inputs, primary):
+        """Causal level correction (frozen rule); falls back to the input when disabled."""
+        params = self._level.get(horizon)
+        if params is None:
+            return primary
+        targets = inputs.target_timestamps(HORIZONS[horizon])
+        return correct_levels(inputs.past_total_power_kw, inputs.context_points, targets, primary, params)
+
     def forecast_main(self, inputs: ModelInput) -> MainPrediction:
         with self._lock:
-            self._validate(inputs)
-            if (inputs.history_valid_fraction < self.config.min_history_fraction).any():
-                raise ContractError('主模型诊断需要足够功率覆盖；普通predict会显式回退。')
-            components = {name: self._run(model, inputs, self.config.maximum_horizon) for name, model in self._main.items()}
-            main = sum(components[n] * weight for n, weight in self._main_weights.items())
-            return MainPrediction(main, components, self._signature, inputs.power_signatures())
+            members = self._forecast_members(inputs)
+            if self.config.main_fusion == 'equal':
+                return members
+            horizon = max(self.config.horizons, key=HORIZONS.__getitem__)
+            main, _ = self._predict_hdsf(horizon, inputs, members)
+            return MainPrediction(main, members.components, self._signature, members.power_signatures)
 
     def _check_main(self, inputs, cached):
         if not isinstance(cached, MainPrediction) or cached.model_signature != self._signature or cached.power_signatures != inputs.power_signatures():
@@ -132,35 +168,51 @@ class PowerForecaster:
             fallback = tuple('persistence_insufficient_power_history' if v else None for v in insufficient)
             main = np.repeat(last_observed(inputs._backend_inputs(1))[:, None], self.config.maximum_horizon, axis=1)
             cached = None
+            good_inputs = inputs
             if good.all():
-                cached = self.forecast_main(inputs)
+                cached = self._forecast_members(inputs)
                 main = cached.total_power_kw
             elif good.any():
-                main[good] = self.forecast_main(inputs.take(good)).total_power_kw
+                good_inputs = inputs.take(good)
+                cached = self._forecast_members(good_inputs)
+                main[good] = cached.total_power_kw
             quality = field_quality(inputs._backend_inputs(1), max_age_slots=self.config.auxiliary.get('max_age_slots', 4))
             for field in FEATURES:
                 quality[field] = np.where(good, quality[field], 0.)
             answers = {}
             for name in requested:
                 h = HORIZONS[name]
+                primary = main[:, :h]
+                fusion_details = {}
+                if self.config.main_fusion != 'equal' and cached is not None:
+                    fused, fusion_details = self._predict_hdsf(name, good_inputs, cached, diagnostics)
+                    primary = primary.copy()
+                    primary[good] = fused
+                pre_level = primary
+                leveled = self._level_primary(name, inputs, primary)
+                if leveled is not primary:
+                    primary = np.where(good[:, None], leveled, primary)
                 auxiliary = {}
                 for field, model in self._auxiliary.get(name, {}).items():
                     if (quality[field] > 0).any():
                         auxiliary[field] = self._run(model, inputs, h)
-                prediction, weights = apply_policies(main[:, :h], auxiliary, quality, self._policies[name])
+                prediction, weights = apply_policies(primary, auxiliary, quality, self._policies[name])
                 components = {}
                 if diagnostics:
                     components = {n: v[:, :h] for n, v in cached.components.items()}
                     if len(cached.components) > 2:
                         for pair in combinations(cached.components, 2):
                             components['mean_' + '_'.join(pair)] = (cached.components[pair[0]][:, :h] + cached.components[pair[1]][:, :h]) / 2
-                    components['main_power'] = main[:, :h]
+                    components.update(fusion_details)
+                    components['main_power'] = primary
+                    if name in self._level:
+                        components['main_power_no_level'] = pre_level
                     components.update({'aux_' + f: v for f, v in auxiliary.items()})
                     components['standard_power'] = prediction
                     if ablations:
                         for field in auxiliary:
-                            components['without_' + field] = apply_policies(main[:, :h], auxiliary, quality, self._policies[name], drop=(field,))[0]
-                        components['without_all_auxiliary'] = apply_policies(main[:, :h], auxiliary, quality, self._policies[name], drop=FEATURES)[0]
+                            components['without_' + field] = apply_policies(primary, auxiliary, quality, self._policies[name], drop=(field,))[0]
+                        components['without_all_auxiliary'] = apply_policies(primary, auxiliary, quality, self._policies[name], drop=FEATURES)[0]
                     for kind in ('persistence', 'seasonal'):
                         components[kind + '_baseline'] = self._run(ProfileModel(kind), inputs, h)
                 available = tuple(tuple(f for f in FEATURES if f in auxiliary and quality[f][i] > 0) for i in range(inputs.batch_size))
@@ -172,13 +224,17 @@ class PowerForecaster:
         return {'contract_version': 1, 'unit': 'kW', 'frequency': '15min', 'required_field': 'total_power_kw',
                 'optional_fields': list(FEATURES), 'context_points': self.config.context_points,
                 'horizons': {n: HORIZONS[n] for n in self.config.horizons}, 'main_models': list(self._main),
-                'main_weights': dict(self._main_weights), 'auxiliary_fields': {h: list(v) for h, v in self._auxiliary.items()},
+                'main_fusion': self.config.main_fusion,
+                'main_weights': dict(self._main_weights) if self.config.main_fusion == 'equal' else None,
+                'level_correction': {h: dict(p) for h, p in self._level.items()},
+                'hdsf_calibration': {h: weights.as_dict() for h, (weights, _) in self._hdsf.items()},
+                'auxiliary_fields': {h: list(v) for h, v in self._auxiliary.items()},
                 'policies': copy.deepcopy(self._policies), 'postprocess': 'nonnegative clipping', 'model_version': self.model_version,
                 'runtime_requirements': self.runtime_requirements()}
 
     def runtime_requirements(self):
         requirements = ['numpy>=2,<3', 'pandas>=2.2,<3', 'PyYAML>=6,<7']
-        if any(self._auxiliary.values()):
+        if any(self._auxiliary.values()) or self.config.main_fusion != 'equal':
             requirements.append('lightgbm>=4.5,<5')
         if set(self._main) & {'chronos2', 'tirex2', 'timesfm'}:
             requirements.append('torch>=2.8,<3')
@@ -197,7 +253,9 @@ class PowerForecaster:
                     model.model = None
 
     def save(self, directory):
-        if set(self._policies) != set(self.config.horizons):
+        if set(self._policies) != set(self.config.horizons) or (
+            self.config.main_fusion != 'equal' and set(self._hdsf) != set(self.config.horizons)
+        ):
             raise ContractError('所有跨度完成验证校准后才允许冻结模型。')
         root = Path(directory).resolve()
         if root.exists():
@@ -218,8 +276,11 @@ class PowerForecaster:
         write_json(root / 'contract.json', {n: v for n, v in self.describe().items() if n != 'policies'})
         (root / 'requirements-model.txt').write_text('\n'.join(self.runtime_requirements()) + '\n', encoding='utf-8')
         record = {'schema_version': 1, 'kind': 'power_forecaster', 'config': config, 'model_version': self.model_version,
-                  'main_states': main, 'main_weights': self._main_weights, 'auxiliary_states': aux, 'policies': self._policies,
-                  'files': {p.relative_to(root).as_posix(): sha256_file(p) for p in root.rglob('*') if p.is_file()}}
+                  'main_states': main, 'main_weights': self._main_weights, 'auxiliary_states': aux, 'policies': self._policies}
+        if self._hdsf:
+            record['hdsf_states'] = {h: {'calibration': weights.as_dict(), 'local': save_backend(root, 'hdsf_local_' + h, model)}
+                                     for h, (weights, model) in self._hdsf.items()}
+        record['files'] = {p.relative_to(root).as_posix(): sha256_file(p) for p in root.rglob('*') if p.is_file()}
         write_json(root / 'model.json', record)
         write_json(root / 'sealed.json', {'model_sha256': sha256_file(root / 'model.json'), 'contract_version': 1})
         return root
@@ -245,10 +306,14 @@ class PowerForecaster:
                 cpu_threads=app['main'].get('cpu_threads', 4), seed=app['seed'], mape_threshold_kw=app['mape_threshold_kw'],
                 min_history_fraction=app['protocol'].get('min_history_fraction', .8), auxiliary=app.get('auxiliary', {}))
         verify_files(root, record)
-        references = list(record['main_states'].values()) + [p for entries in record['auxiliary_states'].values() for p in entries.values()]
+        hdsf_record = record.get('hdsf_states', {})
+        references = [*record['main_states'].values(),
+                      *(p for entries in record['auxiliary_states'].values() for p in entries.values()),
+                      *(entry['local'] for entry in hdsf_record.values())]
         if any(p not in record['files'] for p in references):
             raise ContractError('模型中存在未受哈希保护的状态引用。')
         main = {n: load_backend(root, p) for n, p in record['main_states'].items()}
         auxiliary = {h: {f: load_backend(root, p) for f, p in entries.items()} for h, entries in record['auxiliary_states'].items()}
+        hdsf = {h: (HDSFWeights(**entry['calibration']), load_backend(root, entry['local'])) for h, entry in hdsf_record.items()}
         return cls(config, main_models=main, auxiliaries=auxiliary, policies=record['policies'],
-                   main_weights=record['main_weights'], model_version=record['model_version'])
+                   main_weights=record['main_weights'], hdsf_states=hdsf, model_version=record['model_version'])

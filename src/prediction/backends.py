@@ -102,25 +102,29 @@ class TreeModel:
         names = data["names"] + ["lead", "utc_slot_sin", "utc_slot_cos", "utc_week_sin", "utc_week_cos"]
         y = y_all[row_ids, flat_leads]
         keep = data["valid"][row_ids, flat_leads] & np.isfinite(y) & (np.abs(y) > self.params["threshold_kw"])
+        if not keep.any():
+            raise ContractError("没有满足训练掩码和功率阈值的监督配对。")
         anchor = data["anchor"][row_ids]
-        delta = (y - anchor)/np.maximum(np.abs(anchor), self.params["threshold_kw"])
+        scale = np.maximum(np.abs(anchor), self.params["threshold_kw"])
+        delta = (y[keep] - anchor[keep]) / np.where(scale[keep] > 0, scale[keep], 1.)
         if self.params["ramp_threshold_fraction"] is None:
             self.params["ramp_threshold_fraction"] = self.params["ramp_threshold_kw"]/max(float(np.median(np.abs(anchor))), 1)
-        event = (np.abs(delta[keep]) >= self.params["ramp_threshold_fraction"]).astype(float)
-        weights = np.abs(anchor[keep])/np.abs(y[keep]); weights /= weights.mean()
+        event = (np.abs(delta) >= self.params["ramp_threshold_fraction"]).astype(float)
+        weights = np.abs(anchor[keep]) / np.abs(y[keep])
+        weights = weights / weights.mean() if weights.any() else np.ones_like(weights)
         p = dict(self.params["tree_params"])
         rounds = min(int(p.pop("num_boost_round", 100)), 160)
         common = {"verbosity": -1, "num_threads": 4, "learning_rate": 0.05,
                   "deterministic": True, "force_col_wise": True, "seed": self.params["seed"],
                   "num_leaves": 7, "min_data_in_leaf": 80, "lambda_l2": 20.0, **p}
         self.base.booster = lgb.train({**common, "objective": "regression_l1", "metric": "None"},
-            lgb.Dataset(x[keep], label=delta[keep], weight=weights, feature_name=names), num_boost_round=rounds)
+            lgb.Dataset(x[keep], label=delta, weight=weights, feature_name=names), num_boost_round=rounds)
         self.base.feature_names = names
         self.fit_audit = {"origins": n, "horizon": h, "all_pairs": int(n*h), "used_pairs": int(keep.sum()),
                           "all_origins_retained": True, "lead_sampling": "all" if k == h else "fixed-seed rotated pairs; lead 1 always included"}
         if not self.params["jump"]: return self
         self.expert = lgb.train({**common, "objective": "regression_l1", "metric": "None"},
-            lgb.Dataset(x[keep], label=delta[keep], weight=weights*(1+3*event), feature_name=names), num_boost_round=rounds)
+            lgb.Dataset(x[keep], label=delta, weight=weights*(1+3*event), feature_name=names), num_boost_round=rounds)
         self.gate = lgb.train({**common, "objective": "binary", "metric": "None"},
             lgb.Dataset(x[keep], label=event, feature_name=names), num_boost_round=rounds)
         return self
@@ -137,6 +141,7 @@ class TreeModel:
     def summary(self, inputs):
         values, names = history_features(inputs, self.params["features"], self.params["lags"], self.params["rolling"])
         reference = np.maximum(np.abs(last_observed(inputs)), self.params["threshold_kw"])
+        reference = np.where(reference > 0, reference, 1.)
         for j, name in enumerate(names):
             field = name.split("__")[0]
             if (field == "power_kw" or field.endswith("_kw")) and "observed_fraction" not in name and "age_slots" not in name:

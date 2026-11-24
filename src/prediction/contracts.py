@@ -175,12 +175,20 @@ class ModelConfig:
     mape_threshold_kw: float = 1.
     min_history_fraction: float = .8
     auxiliary: Mapping = field(default_factory=dict)
+    main_fusion: str = 'equal'
+    level_correction: Mapping = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.context_points, int) or isinstance(self.context_points, bool) or self.context_points < 96 or not self.horizons or len(set(self.horizons)) != len(self.horizons) or set(self.horizons) - set(HORIZONS):
             raise ContractError("模型历史至少96点，输出跨度必须为固定15分钟跨度。")
         if not self.main_models or len(set(self.main_models)) != len(self.main_models) or set(self.main_models) - set(SUPPORTED_BACKBONES):
             raise ContractError("主模型未注册或重复。")
+        if self.main_fusion not in ('equal', 'hdsf', 'hdsf_equal'):
+            raise ContractError('主模型融合策略必须为equal、hdsf或hdsf_equal。')
+        if not isinstance(self.auxiliary, Mapping) or not isinstance(self.level_correction, Mapping):
+            raise ContractError('辅助后端与水平校正设置必须是映射。')
+        if self.level_correction and not isinstance(self.level_correction.get('enabled'), bool):
+            raise ContractError('水平校正设置必须显式给出enabled布尔开关。')
         if not isinstance(self.batch_size, int) or not isinstance(self.cpu_threads, int) or self.batch_size < 1 or self.cpu_threads < 1 or not 0 < self.min_history_fraction <= 1:
             raise ContractError("模型批次、线程或历史覆盖要求无效。")
         if not np.isfinite(self.mape_threshold_kw) or self.mape_threshold_kw < 0:
@@ -189,6 +197,7 @@ class ModelConfig:
         object.__setattr__(self, 'main_models', tuple(self.main_models))
         object.__setattr__(self, 'checkpoints', freeze(self.checkpoints))
         object.__setattr__(self, 'auxiliary', freeze(self.auxiliary))
+        object.__setattr__(self, 'level_correction', freeze(self.level_correction))
 
     @property
     def maximum_horizon(self): return max(HORIZONS[n] for n in self.horizons)

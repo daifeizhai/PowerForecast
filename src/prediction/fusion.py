@@ -42,8 +42,38 @@ def blend(main, auxiliary, qualities, policy):
     return np.maximum(output, 0.), weights
 
 
+def fixed_policies(main, auxiliary, qualities, y, valid, config, horizon):
+    """Cross-window robust policy: equal weights over available fields, one fixed alpha.
+
+    Validation labels are only read to record the base score, never to pick the
+    auxiliary weight or the field ordering; this is the multi-window safe mode.
+    """
+    threshold = config["mape_threshold_kw"]
+    selection = config.get("auxiliary", {}).get("selection") or {}
+    mode = selection.get("fields", "all_present_equal")
+    if mode != "all_present_equal":
+        raise ContractError("固定辅助权重的字段模式只支持all_present_equal。")
+    overrides = selection.get("horizon_overrides") or {}
+    alpha = float(overrides.get(horizon, selection.get("alpha", .25)))
+    if not np.isfinite(alpha) or alpha < 0 or alpha > .5:
+        raise ContractError("固定辅助权重必须位于[0,0.5]内，以保持主功率预测占主导。")
+    base_score = score(y, main, valid, threshold)["MAPE"]
+    names = [name for name in FEATURES if name in auxiliary]
+    policies = {}
+    for count in range(len(names) + 1):
+        for subset in combinations(names, count):
+            weights = {name: 1. / len(subset) for name in subset}
+            policies[policy_key(subset)] = {"fields": list(subset), "field_weights": weights,
+                                            "auxiliary_weight": alpha if subset else 0.,
+                                            "validation_MAPE": base_score}
+    return policies
+
+
 def calibrate(main, auxiliary, qualities, y, valid, config):
     threshold = config["mape_threshold_kw"]
+    selection = config.get("auxiliary", {}).get("selection") or {}
+    if selection.get("mode") == "fixed_alpha":
+        return fixed_policies(main, auxiliary, qualities, y, valid, config, config.get("horizon"))
     base_score = score(y, main, valid, threshold)["MAPE"]
     grid = sorted(set(float(v) for v in config.get("auxiliary", {}).get("weight_grid", [0, .1, .25, .5])))
     if not grid or not all(np.isfinite(v) for v in grid) or grid[0] != 0 or grid[-1] > .5 or grid[0] < 0:

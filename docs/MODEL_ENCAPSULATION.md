@@ -155,6 +155,51 @@ final = (1 - α) × main + α × 可用辅助预测的归一加权均值
 
 扩充序列的字段映射、15分钟聚合、训练截止裁剪、文件校验及窗口采样属于`src/standardized/node_adapter.py`和`training_pool.py`，位于模型封装之外。通用训练池清单可由其他数据集提供；AcmeTrace导入器是可替换的数据适配器。具体数据使用量、采样和出报含义见[扩充训练与出报说明](LARGE_DATA_AND_ISSUANCE_20261102.md)。
 
+### 可选 HDSF 主模型融合
+
+在标准实验 YAML 的 `main` 下设置 `fusion: hdsf`，保留同一配置的 `models`、数据路径及时间协议，继续用 `scripts.run_experiment --config` 运行。省略 `fusion` 时使用等权。直接使用 Python API 时设置 `ModelConfig(main_fusion="hdsf")`，按现有 `PowerModelTrainer.fit()`、`calibrate()`、`build()` 生命周期调用。
+
+每个配置跨度独立训练一个仅使用历史功率和预测时间索引的本地 LightGBM。HDSF 对基础成员、基础成员加本地模型这两组候选分别拟合非负归一的分段权重，每段 48 个预测点。15min、4h、24h、3d 分别有 1、1、2、6 段。各段用验证标签掩码拟合绝对误差。两组预测的混合系数通过验证期分块交叉验证选择，拟合折移除与留出折有目标时间重叠的起报窗口。验证期需有足够不重叠目标的起报点，尤其是 3d。
+
+本地功率树沿用当前训练配对预算，配置中的基础模型成员和权重仍按当前接口加载。融合系数、分段权重和本地功率树随模型冻结。诊断和统一结果表提供 HDSF、基础成员等权及 HDSF 消融。GPU、CPU、内存辅助模型仍在主预测之外应用。 [标准后端](STANDARD_BACKEND.md)
+
+HDSF 的分段权重与交叉验证混合系数只在一个验证周上拟合，跨周会过拟合（详见[优化报告](PREDICTION_OPTIMIZATION_V2.md)）。因此 v2 生产配置改用下面的等权成员融合；`fusion: hdsf` 保留为研究选项，旧模型包行为不变。
+
+### 等权成员融合（`fusion: hdsf_equal`，v2 生产配置）
+
+`main.fusion: hdsf_equal`（或 `ModelConfig(main_fusion="hdsf_equal")`）仍按跨度训练同一个仅使用历史功率与预测时间索引的本地 LightGBM，但**不拟合任何分段权重或混合系数**：基础成员与本地模型一起取简单等权，即 `main = mean(成员预测, 本地模型预测)`。验证标签只用于记录冻结诊断 MAPE，不参与权重选择。它保留了“本地功率树作为成员”的增益，同时去掉了单周拟合带来的方差；冻结状态、保存格式、诊断字段与 HDSF 完全一致。
+
+### 因果水平校正（`level_correction`）
+
+v2 配置在 `config` 顶层增加 `level_correction`，对**已融合的主预测**做窗口级（`kind: window`）或日片级（`kind: day`）的因果水平重标定：
+
+```yaml
+level_correction:
+  enabled: true
+  horizons:
+    24h: {kind: window, est: blend, w: 0.5, gamma: 0.10}
+    3d:  {kind: day, method: day_lw_regime, gate: 0.10, clip: [0.82, 1.22], gamma: 0.15}
+```
+
+- 只用历史功率与目标时间索引（最近 672 点＝7 天），不读取任何未来标签或未来协变量；未显式配置 `gamma` 的跨度不校正，`gamma` 同时受 `[0,1]` 校验。
+- `kind: window` 用 `last/blend/median/ewma` 估计窗口平均水平；`kind: day` 以“上周同一时刻”（`history[i]`）作为每个预测点的基础水平，再对 UTC 日片用同片均值重标；`day_lw_regime` 仅在最近 96 点与 672 点均值比偏离 1 超过 `gate` 时启用比率修正，并用 `clip` 截断、`damp` 阻尼。
+- 校正函数属于模型层（`src/prediction/level.py`），拟合参数随配置冻结进 bundle；`ModelOutput.effective_weights['main']` 不变。诊断的 `standard_power` 与 `main_power` 是校正后的主路径，`main_power_no_level` 给出校正前值。
+
+### 固定辅助权重（`auxiliary.selection`）
+
+默认辅助选择仍在验证周上枚举字段子集与总权重（`weight_grid`）。v2 配置改用跨窗口更稳的固定策略：
+
+```yaml
+auxiliary:
+  selection:
+    mode: fixed_alpha
+    fields: all_present_equal
+    alpha: 0.25
+    horizon_overrides: {15min: 0.25, 4h: 0.25, 24h: 0.0, 3d: 0.1}
+```
+
+`fixed_alpha` 不使用验证标签选择字段或权重：所有已训练字段等权，总权重由 `horizon_overrides`（或 `alpha`）给定，必须位于 `[0, 0.5]`；`alpha: 0` 表示该跨度关闭辅助。缺字段仍按逐行可用性回退，全部缺失时严格回到主预测。输出的 `auxiliary_weights.csv` 通过 `selection_mode`/`alpha_source` 列记录该语义。
+
 ## 6. 模型本身的保存边界
 
 新后端`deploy/`把应用信息和模型信息分开：

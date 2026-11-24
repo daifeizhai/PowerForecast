@@ -127,16 +127,23 @@ def run_standard(config):
             trainer.fit(name, training_batches(frame, meta, train_origins, name, config),
                         additional_batches=pool.batches(name) if pool else None)
             report = trainer.calibrate(supervised_batch(frame, meta, origins, name, config, config['protocol']['validation_end']))
-            training_reports.append({key: report[key] for key in ('horizon', 'selected_training_candidate', 'training_candidates')})
+            training_reports.append({key: report[key] for key in ('horizon', 'selected_training_candidate', 'training_candidates', 'hdsf_local_fit')
+                                     if key in report})
             feature_audit.extend({'horizon': name, **row} for row in report['features'])
             validation_rows.extend({'horizon': name, 'model': method, **values} for method, values in report['validation'].items())
+            selection = config.get('auxiliary', {}).get('selection') or {}
+            selection_mode = selection.get('mode', 'in_sample')
+            alpha_source = 'fixed' if selection_mode == 'fixed_alpha' else 'validation'
             for key, policy in report['policies'].items():
                 weight_rows.append({'horizon': name, 'available_fields': key, **policy,
+                                    'selection_mode': selection_mode, 'alpha_source': alpha_source,
                                     **{'weight_' + f: policy['field_weights'].get(f, 0) for f in FEATURES}})
             print(f"[验证MAPE] {name} 主功率={report['validation']['main_power']['MAPE']:.5f}%, 最终={report['validation']['standard_power']['MAPE']:.5f}%", flush=True)
             for candidate in report['training_candidates']:
                 print(f"  训练方案={candidate['candidate']}, 验证MAPE={candidate['MAPE']:.5f}%, 选中={candidate['candidate'] == report['selected_training_candidate']}", flush=True)
         write_json(run.path / 'training_data_usage.json', {'primary_model_fine_tuned': False, 'auxiliary_trained': config.get('auxiliary', {}).get('enabled', True),
+            'auxiliary_selection': config.get('auxiliary', {}).get('selection'),
+            'level_correction': config.get('level_correction'),
             'supplemental_training': pool.identity if pool else None, 'pool_consumption': pool.audit if pool else [],
             'selection_split': 'validation_only', 'candidates': training_reports})
         pd.DataFrame(feature_audit).to_csv(run.path / 'input_feature_selection.csv', index=False)
@@ -159,6 +166,7 @@ def run_standard(config):
         record = {'schema_version': 2, 'experiment_type': TYPE, 'model_version': run.run_id, 'method_path': 'model',
                   'frequency': '15min', 'input_fields': [POWER, *FEATURES], 'target': meta['label'], 'config': config,
                   'main_models': list(description['main_models']), 'main_weights': description['main_weights'],
+                  'main_fusion': description['main_fusion'],
                   'files': {p.relative_to(bundle).as_posix(): sha256_file(p) for p in bundle.rglob('*') if p.is_file()}}
         write_json(bundle / 'bundle.json', record)
         frozen_hash = sha256_file(bundle / 'bundle.json')
@@ -207,8 +215,10 @@ def run_standard(config):
 
 
 def write_report(path, meta, metrics, feature_audit, config):
+    fusion_name = config['main'].get('fusion', 'equal')
+    fusion = {'hdsf': 'HDSF分段融合', 'hdsf_equal': '等权成员融合（含本地模型）'}.get(fusion_name, '固定等权')
     rows = ["# 标准化后端开发回放", "", f"数据：{meta['dataset_id']}；目标来源：{meta['label'].get('source_quantity')}。",
-            "", f"本次主模型固定等权：{', '.join(config['main']['models'])}；辅助分支启用：{config.get('auxiliary', {}).get('enabled', True)}。辅助总权重不超过0.5。",
+            "", f"本次主模型使用{fusion}，基础成员为{', '.join(config['main']['models'])}。辅助分支启用状态为{config.get('auxiliary', {}).get('enabled', True)}。辅助总权重不超过0.5。",
             "辅助模型和缺字段策略只按训练/验证侧确定；全部辅助缺失时严格等于主功率预测。", "",
             "|跨度|方法|MAPE|起报数|有效MAPE点|", "|---|---|---:|---:|---:|"]
     for _, row in metrics.iterrows():
@@ -231,6 +241,10 @@ def print_results(path):
               "timesfm": "TimesFM 2.5", "seasonal_baseline": "日周期基线",
               "mean_chronos2_tirex2": "Chronos＋TiRex", "mean_chronos2_timesfm": "Chronos＋TimesFM",
               "mean_tirex2_timesfm": "TiRex＋TimesFM",
+              "hdsf": "HDSF", "hdsf_foundation_only": "HDSF仅基础成员",
+              "hdsf_with_local": "HDSF含本地成员", "hdsf_local": "HDSF本地功率树",
+              "hdsf_global_weights": "HDSF全跨度统一权重", "hdsf_equal_weights": "HDSF全成员等权",
+              "main_equal_weights": "基础成员等权",
               "without_all_auxiliary": "去掉全部辅助"}
     if not manifest.get('config', {}).get('auxiliary', {}).get('enabled', True):
         labels['standard_power'] = '最终预测（辅助关闭）'
