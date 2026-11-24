@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#142337">
+  <meta name="theme-color" content="#0e1016">
   <title>功率预测 · PowerForecast</title>
   <link rel="stylesheet" href="/assets/powerforecast.css">
   <script src="/assets/powerforecast.js" defer></script>
@@ -11,14 +11,14 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">ϟ</span> PowerForecast</div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span> PowerForecast</div>
       <div class="connection" id="connection" role="status"><span></span> 正在连接模型</div>
     </div>
   </header>
   <main class="workspace">
     <div class="intro">
       <h1>功率预测</h1>
-      <p>上传历史功率数据，查看未来负荷曲线并导出逐点预测。</p>
+      <p>从历史功率 CSV 生成未来负荷曲线。</p>
     </div>
     <div class="layout">
       <section class="panel input-panel" aria-labelledby="input-heading">
@@ -46,12 +46,12 @@
         <p class="feedback" id="feedback" role="status" hidden></p>
         <div class="file-rules" id="file-rules">
           <h3>CSV 格式</h3>
-          <p><code>timestamp</code> 为 15 分钟区间起点，需带时区，例如 <code>2024-01-01T08:00:00+08:00</code>。</p>
-          <p><code>total_power_kw</code> 为区间平均功率。建议提供连续 7 天数据，缺测留空。</p>
+          <p>必需列 <code>timestamp</code>、<code>total_power_kw</code>。建议提供连续 7 天的 15 分钟均值。</p>
           <details>
-            <summary>可选字段与时间规则</summary>
-            <p>可提供 <code>gpu_utilization</code>、<code>cpu_utilization</code>、<code>memory_utilization</code>，单位为百分比（0–100）。</p>
-            <p>可提供行级 <code>available_at</code> 或列级 <code>&lt;字段&gt;__available_at</code>。起报时间按最后一个区间的结束时间加模型配置的上报延迟计算。</p>
+            <summary>字段与时间规则</summary>
+            <p><code>timestamp</code> 是带时区的区间起点，例如 <code>2024-01-01T08:00:00+08:00</code>。功率单位为 kW，缺测留空。</p>
+            <p>可选 <code>gpu_utilization</code>、<code>cpu_utilization</code>、<code>memory_utilization</code>，单位为百分比（0–100）。</p>
+            <p>可提供行级 <code>available_at</code> 或列级 <code>&lt;字段&gt;__available_at</code>。起报时间按最后一个区间的结束时间加模型的上报延迟计算。</p>
           </details>
         </div>
       </section>
@@ -68,6 +68,7 @@
           <div class="legend">
             <span><i class="history-key"></i>历史观测</span>
             <span><i class="forecast-key"></i>未来预测</span>
+            <span id="bridge-legend" hidden><i class="bridge-key"></i>过渡连线</span>
           </div>
           <div class="segments scale" id="scales" role="group" aria-label="纵轴尺度">
             <button type="button" data-scale="auto" aria-pressed="true">自适应</button>
@@ -75,11 +76,11 @@
           </div>
         </div>
         <div class="plot" id="plot">
-          <canvas id="curve" tabindex="0" role="img" aria-label="功率预测曲线，单位 kW。可用左右方向键浏览数据点。"></canvas>
+          <canvas id="curve" tabindex="0" role="img" aria-label="功率预测曲线，单位 kW。可用左右方向键浏览数据点。" aria-describedby="chart-note"></canvas>
           <div id="empty-state" class="empty-state">
             <span class="empty-icon" aria-hidden="true">∿</span>
             <strong>等待生成预测</strong>
-            <span>上传 CSV 或使用合成样例开始。</span>
+            <span>上传 CSV 或使用合成样例。</span>
           </div>
           <div class="tooltip" id="tooltip" aria-hidden="true" hidden></div>
           <div class="visually-hidden" id="point-description" role="status"></div>
@@ -93,7 +94,7 @@
         </dl>
       </section>
     </div>
-    <footer id="model-version">PowerForecast</footer>
+    <footer id="model-version"></footer>
   </main>
 </body>
 </html>

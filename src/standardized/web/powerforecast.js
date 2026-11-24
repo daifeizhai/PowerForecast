@@ -9,11 +9,18 @@ const canvas = byId("curve");
 const plot = byId("plot");
 const tooltip = byId("tooltip");
 const context = canvas.getContext("2d");
+const bridgeLegend = byId("bridge-legend");
+const theme = getComputedStyle(document.documentElement);
+const chartColor = Object.fromEntries(
+  ["grid", "axis", "origin", "history", "forecast", "bridge", "bright"].map((name) => [
+    name, theme.getPropertyValue("--" + name).trim(),
+  ])
+);
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const STEP_MS = 15 * 60 * 1000;
 const HOUR_MS = 4 * STEP_MS;
 const HORIZONS = {
-  "15min": { label: "15 分钟", historyHours: 4 },
+  "15min": { label: "15 分钟", historyHours: 3 },
   "4h": { label: "4 小时", historyHours: 8 },
   "24h": { label: "24 小时", historyHours: 24 },
   "3d": { label: "3 天", historyHours: 72 },
@@ -246,7 +253,8 @@ function drawChart() {
   tooltip.hidden = true;
   chart = null;
   if (!forecast) {
-    context.strokeStyle = "#e8eff3";
+    bridgeLegend.hidden = true;
+    context.strokeStyle = chartColor.grid;
     for (let i = 0; i <= 5; i += 1) {
       const row = top + (bottom - top) * i / 5;
       context.beginPath();
@@ -264,21 +272,24 @@ function drawChart() {
   const end = Date.parse(forecast.points.at(-1).interval_end);
   const history = state.result.history.map((point) => viewPoint(point, "历史观测")).filter((point) => point.time >= start);
   const future = forecast.points.map((point) => viewPoint(point, "未来预测"));
+  const lastObserved = history.findLast((point) => point.value !== null);
+  const firstForecast = future[0];
+  bridgeLegend.hidden = !lastObserved;
   const points = [...history, ...future].filter((point) => point.value !== null);
   const range = axisRange(points.map((point) => point.value));
   const x = (time) => left + (time - start) / (end - start) * (right - left);
   const y = (power) => bottom - (power - range.min) / (range.max - range.min) * (bottom - top);
   chart = { x, y, points, left, right, top, bottom, width };
 
-  context.fillStyle = "#e9f6f2";
+  context.fillStyle = "#a898ff12";
   context.fillRect(x(origin), top, right - x(origin), bottom - top);
-  context.fillStyle = "#52687b";
+  context.fillStyle = chartColor.axis;
   context.fillText("功率（kW）", 12, 20);
   context.textAlign = "right";
   context.textBaseline = "middle";
   for (let value = range.min; value <= range.max + range.step / 2; value += range.step) {
     const row = y(value);
-    context.strokeStyle = "#dce7ed";
+    context.strokeStyle = chartColor.grid;
     context.beginPath();
     context.moveTo(left, row);
     context.lineTo(right, row);
@@ -294,14 +305,14 @@ function drawChart() {
     context.fillText(formatter.format(time), x(time), bottom + 19);
   }
 
-  context.strokeStyle = "#708b95";
+  context.strokeStyle = chartColor.origin;
   context.setLineDash([4, 4]);
   context.beginPath();
   context.moveTo(x(origin), top);
   context.lineTo(x(origin), bottom);
   context.stroke();
   context.setLineDash([]);
-  context.fillStyle = "#3f6170";
+  context.fillStyle = chartColor.bright;
   context.textAlign = x(origin) > right - 60 ? "right" : "left";
   context.fillText("起报", x(origin) + (context.textAlign === "right" ? -5 : 5), top - 12);
 
@@ -314,45 +325,59 @@ function drawChart() {
     context.lineTo(x(future[0].time), bottom);
     context.closePath();
     const gradient = context.createLinearGradient(0, top, 0, bottom);
-    gradient.addColorStop(0, "#23a48c39");
-    gradient.addColorStop(1, "#23a48c05");
+    gradient.addColorStop(0, "#a898ff58");
+    gradient.addColorStop(1, "#a898ff05");
     context.fillStyle = gradient;
     context.fill();
   }
   context.beginPath();
   trace(history, x, y);
-  context.strokeStyle = "#566f91";
+  context.strokeStyle = chartColor.history;
   context.lineWidth = 1.8;
   context.stroke();
   if (history.length) {
     for (let index = 0; index < history.length; index += 1) {
       const point = history[index];
       if (point.value !== null && history[index - 1]?.value == null && history[index + 1]?.value == null) {
-        dot(x(point.time), y(point.value), "#566f91", 2.5);
+        dot(x(point.time), y(point.value), chartColor.history, 2.5);
       }
     }
   }
+  if (lastObserved) {
+    // Join only the plotted endpoints. Missing intervals remain absent from the data and export.
+    context.beginPath();
+    context.moveTo(x(lastObserved.time), y(lastObserved.value));
+    context.lineTo(x(firstForecast.time), y(firstForecast.value));
+    context.strokeStyle = chartColor.bridge;
+    context.lineWidth = 2;
+    context.setLineDash([5, 4]);
+    context.stroke();
+    context.setLineDash([]);
+    dot(x(lastObserved.time), y(lastObserved.value), chartColor.history, 2.8);
+  }
   context.beginPath();
   trace(future, x, y);
-  context.strokeStyle = "#007c70";
+  context.strokeStyle = chartColor.forecast;
   context.lineWidth = 2.6;
   context.stroke();
   const last = future.at(-1);
-  dot(x(last.time), y(last.value), "#007c70", 3.6);
+  dot(x(firstForecast.time), y(firstForecast.value), chartColor.forecast, 3.7);
+  if (last !== firstForecast) dot(x(last.time), y(last.value), chartColor.forecast, 3.4);
   byId("chart-note").textContent = "显示起报前 " + hours + " 小时历史与未来 " + HORIZONS[state.horizon].label
-    + "预测 · 纵轴 " + axisFormat.format(range.min) + "–" + axisFormat.format(range.max) + " kW";
+    + "预测 · 纵轴 " + axisFormat.format(range.min) + "–" + axisFormat.format(range.max) + " kW"
+    + (lastObserved ? " · 虚线连接最近可用观测与首个预测点" : "");
 
   if (points[state.activePoint]) {
     const point = points[state.activePoint];
     const column = x(point.time);
     const row = y(point.value);
     context.beginPath();
-    context.strokeStyle = "#597180";
+    context.strokeStyle = chartColor.axis;
     context.lineWidth = 1;
     context.moveTo(column, top);
     context.lineTo(column, bottom);
     context.stroke();
-    dot(column, row, "#142337", 4);
+    dot(column, row, chartColor.bright, 4);
     const description = point.series + " · " + timeFormat.format(point.time) + " · " + powerFormat.format(point.value) + " kW";
     tooltip.textContent = description;
     tooltip.hidden = false;
