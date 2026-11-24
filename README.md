@@ -1,5 +1,19 @@
 # PowerForecast
 
+## 功率预测网页
+
+使用已验收的 Seren v3 冻结模型启动前后端：
+
+```powershell
+python -m scripts.standard_power serve --bundle results/runs/20261124T104849Z_340fed/deploy
+```
+
+打开 [http://127.0.0.1:8000/](http://127.0.0.1:8000/)，上传 UTF-8 CSV，选择预测跨度并生成预测。页面显示起报时可用的历史和该次起报的未来预测，可切换纵轴尺度并下载所选跨度的预测 CSV。页面内提供可直接试用的合成样例。
+
+输入使用 `timestamp` 和 `total_power_kw`，时间为带时区的 15 分钟区间起点，功率为区间平均 kW。建议提供连续 7 天观测。下载文件的时间戳使用 UTC，保留起报时间、预测步长、区间起止、预测功率、模型版本及回退状态。更多字段说明见[标准后端说明](docs/STANDARD_BACKEND.md#2-固定字段)。
+
+## 实验记录
+
 > **预测模型封装边界**：当前模型核心位于`src/prediction/`，统一使用
 > `ModelInput → PowerForecaster.predict() → ModelOutput`；训练/验证标签只进入独立Trainer。
 > 离线回放与HTTP调用同一预测器。输入输出、代码职责、模型状态目录和扩展步骤见
@@ -12,7 +26,7 @@
 > 默认主模型仍为 **Chronos-2 / TiRex-2历史功率等权预测**，辅助字段分别提供简单加权修正。
 > 缺字段时按冻结的缺字段策略重新分配权重；全缺时严格回到纯功率主预测。
 > 统一15分钟区间，只允许从更细区间聚合，不拆分粗区间、不插值生成标签。
-> 本阶段提供CLI、JSON/HTTP后端、独立部署导出和MAPE，不开发前端。
+> 此阶段提供CLI、JSON/HTTP后端、独立部署导出和MAPE。
 > 实际Seren回放、缺字段对照、NLR无辅助字段兼容检查和部署验收见[本轮结果](docs/STANDARD_BACKEND_RESULTS.md)。
 >
 > 新数据接入、字段和方法见 **[标准后端说明](docs/STANDARD_BACKEND.md)**；

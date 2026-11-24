@@ -175,7 +175,9 @@ python -m scripts.standard_power serve --bundle <run>/deploy
 python -m scripts.standard_power export --bundle <run>/deploy
 ```
 
-HTTP提供`GET /health`、`GET /v1/schema`、`GET /v1/model`和`POST /v1/forecast`。返回各点`interval_start/end`与`total_power_kw`，并返回实际主辅权重、可用辅助字段、历史覆盖率、回退状态、模型版本和真实目标元数据。本版不增加前端、分钟节点接入、在线训练或后台采集调度。
+HTTP 提供 `GET /health`、`GET /v1/schema`、`GET /v1/model` 和 `POST /v1/forecast`。预测响应包含各点的 `interval_start`、`interval_end` 和 `total_power_kw`，以及主辅权重、可用辅助字段、历史覆盖率、回退状态、模型版本和目标元数据。
+
+同一服务的根页面提供 CSV 上传、曲线和预测 CSV 下载。上传接口 `POST /v1/forecast-csv` 接收 UTF-8 的 `text/csv`，上限为 10,000 行、8 MiB，使用 15 分钟网格上的带时区区间起点及 kW 数据。起报时间是文件中最后一个区间的结束时间加模型的上报延迟，图中历史只显示起报时可用的观测。页面以北京时间展示曲线，导出文件以 UTC 表示时间戳。
 
 独立导出包包含运行源码、必要权重、最小运行依赖和启动说明，不含训练/测试数据。默认需要基础模型依赖但无需GPU；可部署不代表启动时无需安装依赖。`latest`优先解析已完成的标准后端run，正式复现/部署应显式指定固定路径。
 

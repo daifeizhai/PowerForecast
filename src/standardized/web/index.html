@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142337">
+  <title>功率预测 · PowerForecast</title>
+  <link rel="stylesheet" href="/assets/powerforecast.css">
+  <script src="/assets/powerforecast.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">ϟ</span> PowerForecast</div>
+      <div class="connection" id="connection" role="status"><span></span> 正在连接模型</div>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="intro">
+      <h1>功率预测</h1>
+      <p>上传历史功率数据，查看未来负荷曲线并导出逐点预测。</p>
+    </div>
+    <div class="layout">
+      <section class="panel input-panel" aria-labelledby="input-heading">
+        <div class="input-heading">
+          <h2 id="input-heading">输入数据</h2>
+          <button class="text-button" id="sample-download" type="button">下载样例</button>
+        </div>
+        <input id="csv-file" type="file" accept=".csv,text/csv" aria-label="选择历史功率 CSV" class="visually-hidden">
+        <button class="dropzone" id="dropzone" type="button" aria-describedby="file-rules">
+          <span class="upload-icon" aria-hidden="true">＋</span>
+          <strong id="file-name">选择或拖入 CSV</strong>
+          <span id="file-hint">UTF-8 · 最多 10,000 行 · 8 MiB</span>
+        </button>
+        <button class="text-button try-sample" id="sample-use" type="button">使用合成样例</button>
+        <div class="form-group">
+          <h3 id="horizon-label">预测跨度</h3>
+          <div class="segments horizon" id="horizons" role="group" aria-labelledby="horizon-label">
+            <button type="button" data-horizon="15min" aria-pressed="false">15 分钟</button>
+            <button type="button" data-horizon="4h" aria-pressed="false">4 小时</button>
+            <button type="button" data-horizon="24h" aria-pressed="true">24 小时</button>
+            <button type="button" data-horizon="3d" aria-pressed="false">3 天</button>
+          </div>
+        </div>
+        <button class="primary-button" id="run-forecast" type="button" disabled>生成预测</button>
+        <p class="feedback" id="feedback" role="status" hidden></p>
+        <div class="file-rules" id="file-rules">
+          <h3>CSV 格式</h3>
+          <p><code>timestamp</code> 为 15 分钟区间起点，需带时区，例如 <code>2024-01-01T08:00:00+08:00</code>。</p>
+          <p><code>total_power_kw</code> 为区间平均功率。建议提供连续 7 天数据，缺测留空。</p>
+          <details>
+            <summary>可选字段与时间规则</summary>
+            <p>可提供 <code>gpu_utilization</code>、<code>cpu_utilization</code>、<code>memory_utilization</code>，单位为百分比（0–100）。</p>
+            <p>可提供行级 <code>available_at</code> 或列级 <code>&lt;字段&gt;__available_at</code>。起报时间按最后一个区间的结束时间加模型配置的上报延迟计算。</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="panel chart-panel" aria-labelledby="chart-heading">
+        <div class="chart-heading">
+          <div>
+            <h2 id="chart-heading">预测曲线</h2>
+            <p id="chart-subtitle">15 分钟区间平均功率 · 时间统一显示为北京时间</p>
+          </div>
+          <button class="secondary-button" id="download-result" type="button" disabled>下载预测 CSV</button>
+        </div>
+        <div class="chart-toolbar">
+          <div class="legend">
+            <span><i class="history-key"></i>历史观测</span>
+            <span><i class="forecast-key"></i>未来预测</span>
+          </div>
+          <div class="segments scale" id="scales" role="group" aria-label="纵轴尺度">
+            <button type="button" data-scale="auto" aria-pressed="true">自适应</button>
+            <button type="button" data-scale="zero" aria-pressed="false">从零开始</button>
+          </div>
+        </div>
+        <div class="plot" id="plot">
+          <canvas id="curve" tabindex="0" role="img" aria-label="功率预测曲线，单位 kW。可用左右方向键浏览数据点。"></canvas>
+          <div id="empty-state" class="empty-state">
+            <span class="empty-icon" aria-hidden="true">∿</span>
+            <strong>等待生成预测</strong>
+            <span>上传 CSV 或使用合成样例开始。</span>
+          </div>
+          <div class="tooltip" id="tooltip" aria-hidden="true" hidden></div>
+          <div class="visually-hidden" id="point-description" role="status"></div>
+        </div>
+        <p class="chart-note" id="chart-note">横轴为区间起点，纵轴为功率（kW）。</p>
+        <dl class="result-meta">
+          <div><dt>起报时间</dt><dd id="issued-at">—</dd></div>
+          <div><dt>预测点数</dt><dd id="point-count">—</dd></div>
+          <div><dt>平均预测功率</dt><dd id="mean-power">—</dd></div>
+          <div><dt>预测峰值</dt><dd id="peak-power">—</dd></div>
+        </dl>
+      </section>
+    </div>
+    <footer id="model-version">PowerForecast</footer>
+  </main>
+</body>
+</html>

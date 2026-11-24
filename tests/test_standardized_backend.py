@@ -323,6 +323,9 @@ def test_http_schema_forecast_and_bad_request(completed):
     thread.start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
+        with urllib.request.urlopen(url) as response:
+            assert response.headers.get_content_type() == "text/html"
+            assert b"PowerForecast" in response.read()
         with urllib.request.urlopen(url + "/v1/schema") as response:
             assert POWER in json.load(response)["properties"]["observations"]["items"]["required"]
         raw = pd.read_parquet(c["data"]["path"])
@@ -332,7 +335,30 @@ def test_http_schema_forecast_and_bad_request(completed):
         payload = {"issued_at": iso(origin), "observations": raw.to_dict("records")}
         request = urllib.request.Request(url + "/v1/forecast", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(request) as response:
-            assert POWER in json.load(response)["forecasts"]["15min"]["points"][0]
+            expected = json.load(response)
+            assert POWER in expected["forecasts"]["15min"]["points"][0]
+
+        # At a 15-minute reporting delay the latest usable interval starts 30 minutes before issue.
+        csv_history = raw.iloc[:-1].iloc[::-1].copy()
+        csv_history.loc[csv_history.index[0], POWER + "__available_at"] = iso(origin + STEP)
+        contents = csv_history.to_csv(index=False).encode("utf-8-sig")
+        request = urllib.request.Request(url + "/v1/forecast-csv", data=contents, headers={"Content-Type": "text/csv"})
+        with urllib.request.urlopen(request) as response:
+            csv_reply = json.load(response)
+        assert csv_reply["issued_at"] == expected["issued_at"]
+        assert csv_reply["uploaded_rows"] == len(csv_history)
+        assert csv_reply["history"][-3][POWER] is not None
+        assert csv_reply["history"][-2][POWER] is None  # Delayed explicitly.
+        assert csv_reply["history"][-1][POWER] is None  # No row for the immediately preceding interval.
+        assert set(csv_reply["forecasts"]) == set(c["horizons"])
+
+        contents = b"timestamp,total_power_kw\n2024-01-10T00:00:00,10\n"
+        request = urllib.request.Request(url + "/v1/forecast-csv", data=contents, headers={"Content-Type": "text/csv"})
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request)
+        assert error.value.code == 400
+        assert "缺少时区" in json.load(error.value)["detail"]
+
         payload["issued_at"] = "2024-01-10T00:00:01Z"
         request = urllib.request.Request(url + "/v1/forecast", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
         with pytest.raises(urllib.error.HTTPError) as error:

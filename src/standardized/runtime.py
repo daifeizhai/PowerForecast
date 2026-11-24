@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import RLock
 
 import numpy as np
@@ -11,11 +12,20 @@ import pandas as pd
 
 from src.data.contracts import ContractError
 from src.forecasting.contracts import STEP, iso, timestamp
-from src.standardized.data import FEATURES, POWER, inputs_for, normalize_frame, protect_output
+from src.standardized.csv_input import MAX_OBSERVATIONS, read_csv_history
+from src.standardized.data import FEATURES, POWER, normalize_frame, protect_output
 from src.prediction import PowerForecaster
 from src.standardized.model_bridge import model_input
 from src.standardized.pipeline import TYPE, verify_bundle
 from src.utils import PROJECT_ROOT, make_run_id, read_json, resolve_path, sha256_file, write_json
+
+WEB_ROOT = Path(__file__).with_name("web")
+WEB_ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/assets/powerforecast.css": ("powerforecast.css", "text/css; charset=utf-8"),
+    "/assets/powerforecast.js": ("powerforecast.js", "text/javascript; charset=utf-8"),
+}
+MAX_REQUEST_BYTES = 8 * 1024 * 1024
 
 
 def input_schema():
@@ -30,7 +40,7 @@ def input_schema():
                 "issued_at": {"type": "string", "format": "date-time"},
                 "horizons": {"type": "array", "minItems": 1, "uniqueItems": True,
                              "items": {"enum": ["15min", "4h", "24h", "3d"]}},
-                "observations": {"type": "array", "minItems": 1, "maxItems": 10000,
+                "observations": {"type": "array", "minItems": 1, "maxItems": MAX_OBSERVATIONS,
                     "items": {"type": "object", "required": ["timestamp", POWER], "properties": fields,
                               "additionalProperties": True}}},
             "description": "UTC 15分钟区间起点；原始细粒度数据先通过prepare聚合；未知观测字段忽略。"}
@@ -52,6 +62,17 @@ class ForecastRuntime:
         with self.lock:
             return self._forecast(payload)
 
+    def forecast_csv(self, contents):
+        rows, origin, row_count = read_csv_history(
+            contents, self.config["context_points"], self.config["protocol"].get("latency_minutes", 15),
+        )
+        if not rows:
+            raise ContractError("预测所需历史窗口内没有观测，请检查时间和上报延迟。")
+        with self.lock:
+            result = self._predict_rows(rows, origin, list(self.config["horizons"]), "csv_upload", include_history=True)
+        result["uploaded_rows"] = row_count
+        return result
+
     def _forecast(self, payload):
         if not isinstance(payload, dict) or payload.get("schema_version", 1) != 1:
             raise ContractError("请求必须是schema_version=1的JSON对象。")
@@ -60,7 +81,7 @@ class ForecastRuntime:
             raise ContractError("未知请求参数：" + ", ".join(sorted(set(payload) - allowed)))
         origin = timestamp(payload["issued_at"], explicit=True)
         rows = payload.get("observations")
-        if not isinstance(rows, list) or not 1 <= len(rows) <= 10000:
+        if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_OBSERVATIONS:
             raise ContractError("observations必须为1至10000行历史观测。")
         if any(not isinstance(row, dict) or "timestamp" not in row or POWER not in row for row in rows):
             raise ContractError("每行必须含timestamp和total_power_kw，缺测功率使用null。")
@@ -71,6 +92,9 @@ class ForecastRuntime:
             raise ContractError("horizons必须是非空跨度名称列表。")
         if len(set(requested)) != len(requested) or set(requested) - set(self.config["horizons"]):
             raise ContractError("跨度重复或不在当前模型支持范围内。")
+        return self._predict_rows(rows, origin, requested, payload.get("series_id", self.meta["domain_id"]))
+
+    def _predict_rows(self, rows, origin, requested, series_id, *, include_history=False):
         frame, audit = normalize_frame(pd.DataFrame(rows), {"interval": "15min", "min_coverage": 1,
             "columns": {name: name for name in (POWER, *FEATURES)}},
             latency_minutes=self.config["protocol"].get("latency_minutes", 15))
@@ -85,25 +109,41 @@ class ForecastRuntime:
                 "effective_weights": {field: float(value[0]) for field, value in forecast.effective_weights.items()},
                 "available_auxiliary_fields": list(forecast.available_fields[0]),
                 "history_valid_fraction": float(forecast.history_valid_fraction[0]), "fallback": forecast.fallback[0]}
-        return {"schema_version": 1, "series_id": payload.get("series_id", self.meta["domain_id"]),
+        result = {"schema_version": 1, "series_id": series_id,
                 "issued_at": iso(origin), "frequency": "15min", "model_version": self.record["model_version"],
                 "target": self.record["target"], "forecasts": answers,
                 "input_quality": audit}
+        if include_history:
+            result["history"] = [
+                {"interval_start": iso(moment), POWER: float(value) if np.isfinite(value) else None}
+                for moment, value in zip(inputs.history_timestamps[0], inputs.past_total_power_kw[0])
+            ]
+        return result
 
 
 def create_server(bundle, host="127.0.0.1", port=8000):
     runtime = ForecastRuntime(bundle)
 
     class Handler(BaseHTTPRequestHandler):
-        def reply(self, status, value):
-            body = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        def send_body(self, status, body, content_type):
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
 
+        def reply(self, status, value):
+            body = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self.send_body(status, body, "application/json; charset=utf-8")
+
         def do_GET(self):
+            asset = WEB_ASSETS.get(self.path)
+            if asset:
+                filename, content_type = asset
+                path = WEB_ROOT / filename
+                if path.is_file():
+                    return self.send_body(200, path.read_bytes(), content_type)
             if self.path == "/health":
                 return self.reply(200, {"status": "ok", "model_version": runtime.record["model_version"]})
             if self.path == "/v1/schema":
@@ -116,11 +156,15 @@ def create_server(bundle, host="127.0.0.1", port=8000):
 
         def do_POST(self):
             try:
-                if self.path != "/v1/forecast":
+                if self.path not in ("/v1/forecast", "/v1/forecast-csv"):
                     return self.reply(404, {"error": "Unknown endpoint"})
                 size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size <= 8 * 1024 * 1024:
+                if not 0 < size <= MAX_REQUEST_BYTES:
                     raise ContractError("请求大小必须在8MiB以内。")
+                if self.path == "/v1/forecast-csv":
+                    if self.headers.get_content_type() != "text/csv":
+                        raise ContractError("请以 text/csv 格式上传文件。")
+                    return self.reply(200, runtime.forecast_csv(self.rfile.read(size)))
                 return self.reply(200, runtime.forecast(json.loads(self.rfile.read(size))))
             except (ContractError, ValueError, TypeError, KeyError) as exc:
                 return self.reply(400, {"error": type(exc).__name__, "detail": str(exc)})
@@ -141,13 +185,16 @@ def export_backend(bundle, output="exports/standard_backend"):
             dest = root / path.relative_to(PROJECT_ROOT)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest)
+    if WEB_ROOT.is_dir():
+        shutil.copytree(WEB_ROOT, root / WEB_ROOT.relative_to(PROJECT_ROOT))
     model = PowerForecaster.load(source / record['method_path'] if record['schema_version'] == 2 else source)
     dependencies = ['pyarrow>=17,<25', *model.runtime_requirements()]
     model.close()
     (root / "requirements-runtime.txt").write_text("\n".join(dependencies) + "\n", encoding="utf-8")
-    (root / "START.md").write_text("# 标准预测后端\n\nPython 3.11/3.12，CPU推理。从本目录执行：\n\n"
+    (root / "START.md").write_text("# 标准功率预测\n\nPython 3.11/3.12，CPU推理。从本目录执行：\n\n"
         "```sh\npython -m pip install -r requirements-runtime.txt\npython -m scripts.standard_power serve --bundle deploy\n```\n\n"
-        "GET /v1/schema，POST /v1/forecast。总功率必需，GPU/CPU/内存利用率可省略。\n"
+        "打开 http://127.0.0.1:8000/ 上传 CSV 并下载预测。JSON 接口为 GET /v1/schema 和 POST /v1/forecast。\n"
+        "总功率必需，GPU/CPU/内存利用率可省略。\n"
         "不需要原始数据、训练集、测试集或原机器的缓存目录。\n", encoding="utf-8")
     write_json(root / "package.json", {"experiment_type": TYPE, "contains_training_or_test_data": False,
         "files": {str(p.relative_to(root)).replace("\\", "/"): sha256_file(p) for p in root.rglob("*") if p.is_file()}})
