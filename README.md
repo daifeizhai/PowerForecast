@@ -2,11 +2,13 @@
 
 ## 功率预测网页
 
-使用已验收的 Seren v3 冻结模型启动前后端：
+本机从仓库根目录启动网页和预测服务：
 
 ```powershell
-python -m scripts.standard_power serve --bundle results/runs/20261124T104849Z_340fed/deploy
+python -m scripts.serve_web
 ```
+
+入口使用项目 `.venv` 的依赖，默认加载已验收的 Seren v3 冻结模型。端口可用 `--port` 指定。
 
 打开 [http://127.0.0.1:8000/](http://127.0.0.1:8000/)，上传 UTF-8 CSV，选择预测跨度并生成预测。页面显示起报时可用的历史和该次起报的未来预测，可切换纵轴尺度并下载所选跨度的预测 CSV。页面内提供可直接试用的合成样例。
 
