@@ -1,0 +1,673 @@
+{
+  "schema_version": 1,
+  "kind": "power_forecaster",
+  "config": {
+    "context_points": 672,
+    "horizons": [
+      "15min",
+      "4h",
+      "24h",
+      "3d"
+    ],
+    "main_models": [
+      "chronos2",
+      "tirex2"
+    ],
+    "weights_cache": "models/cache",
+    "checkpoints": {},
+    "cpu_threads": 4,
+    "batch_size": 8,
+    "seed": 20261102,
+    "mape_threshold_kw": 1.0,
+    "min_history_fraction": 0.8,
+    "auxiliary": {
+      "weight_grid": [
+        0,
+        0.1,
+        0.25,
+        0.5
+      ],
+      "max_age_slots": 4,
+      "max_training_pairs": 60000,
+      "tree": {
+        "num_leaves": 7,
+        "min_data_in_leaf": 100,
+        "lambda_l2": 20.0,
+        "num_boost_round": 100
+      },
+      "selection": {
+        "mode": "fixed_alpha",
+        "fields": "all_present_equal",
+        "alpha": 0.25,
+        "horizon_overrides": {
+          "15min": 0.25,
+          "4h": 0.25,
+          "24h": 0.15,
+          "3d": 0.2
+        }
+      },
+      "enabled": true
+    },
+    "main_fusion": "hdsf_equal",
+    "level_correction": {
+      "enabled": true,
+      "horizons": {
+        "24h": {
+          "kind": "window",
+          "est": "blend",
+          "w": 0.4,
+          "gamma": 0.25
+        },
+        "3d": {
+          "kind": "day",
+          "method": "day_lw_regime",
+          "gate": 0.15,
+          "clip": [
+            0.82,
+            1.22
+          ],
+          "gamma": 0.3
+        }
+      }
+    }
+  },
+  "model_version": "20261124T104849Z_340fed",
+  "main_states": {
+    "chronos2": "models/main_chronos2.json",
+    "tirex2": "models/main_tirex2.json"
+  },
+  "main_weights": {
+    "chronos2": 0.5,
+    "tirex2": 0.5
+  },
+  "auxiliary_states": {
+    "15min": {
+      "gpu_utilization": "models/aux_15min_gpu_utilization.json",
+      "cpu_utilization": "models/aux_15min_cpu_utilization.json",
+      "memory_utilization": "models/aux_15min_memory_utilization.json"
+    },
+    "4h": {
+      "gpu_utilization": "models/aux_4h_gpu_utilization.json",
+      "cpu_utilization": "models/aux_4h_cpu_utilization.json",
+      "memory_utilization": "models/aux_4h_memory_utilization.json"
+    },
+    "24h": {
+      "gpu_utilization": "models/aux_24h_gpu_utilization.json",
+      "cpu_utilization": "models/aux_24h_cpu_utilization.json",
+      "memory_utilization": "models/aux_24h_memory_utilization.json"
+    },
+    "3d": {
+      "gpu_utilization": "models/aux_3d_gpu_utilization.json",
+      "cpu_utilization": "models/aux_3d_cpu_utilization.json",
+      "memory_utilization": "models/aux_3d_memory_utilization.json"
+    }
+  },
+  "policies": {
+    "15min": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0,
+        "validation_MAPE": 3.169558691047044
+      },
+      "gpu_utilization": {
+        "fields": [
+          "gpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 3.169558691047044
+      },
+      "cpu_utilization": {
+        "fields": [
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 3.169558691047044
+      },
+      "memory_utilization": {
+        "fields": [
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "memory_utilization": 1.0
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 3.169558691047044
+      },
+      "gpu_utilization+cpu_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "cpu_utilization": 0.5
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 3.169558691047044
+      },
+      "gpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 3.169558691047044
+      },
+      "cpu_utilization+memory_utilization": {
+        "fields": [
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 3.169558691047044
+      },
+      "gpu_utilization+cpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.3333333333333333,
+          "cpu_utilization": 0.3333333333333333,
+          "memory_utilization": 0.3333333333333333
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 3.169558691047044
+      }
+    },
+    "4h": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0,
+        "validation_MAPE": 6.373880625895071
+      },
+      "gpu_utilization": {
+        "fields": [
+          "gpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 6.373880625895071
+      },
+      "cpu_utilization": {
+        "fields": [
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 6.373880625895071
+      },
+      "memory_utilization": {
+        "fields": [
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "memory_utilization": 1.0
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 6.373880625895071
+      },
+      "gpu_utilization+cpu_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "cpu_utilization": 0.5
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 6.373880625895071
+      },
+      "gpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 6.373880625895071
+      },
+      "cpu_utilization+memory_utilization": {
+        "fields": [
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 6.373880625895071
+      },
+      "gpu_utilization+cpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.3333333333333333,
+          "cpu_utilization": 0.3333333333333333,
+          "memory_utilization": 0.3333333333333333
+        },
+        "auxiliary_weight": 0.25,
+        "validation_MAPE": 6.373880625895071
+      }
+    },
+    "24h": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0,
+        "validation_MAPE": 10.562673869801467
+      },
+      "gpu_utilization": {
+        "fields": [
+          "gpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.15,
+        "validation_MAPE": 10.562673869801467
+      },
+      "cpu_utilization": {
+        "fields": [
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.15,
+        "validation_MAPE": 10.562673869801467
+      },
+      "memory_utilization": {
+        "fields": [
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "memory_utilization": 1.0
+        },
+        "auxiliary_weight": 0.15,
+        "validation_MAPE": 10.562673869801467
+      },
+      "gpu_utilization+cpu_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "cpu_utilization": 0.5
+        },
+        "auxiliary_weight": 0.15,
+        "validation_MAPE": 10.562673869801467
+      },
+      "gpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.15,
+        "validation_MAPE": 10.562673869801467
+      },
+      "cpu_utilization+memory_utilization": {
+        "fields": [
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.15,
+        "validation_MAPE": 10.562673869801467
+      },
+      "gpu_utilization+cpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.3333333333333333,
+          "cpu_utilization": 0.3333333333333333,
+          "memory_utilization": 0.3333333333333333
+        },
+        "auxiliary_weight": 0.15,
+        "validation_MAPE": 10.562673869801467
+      }
+    },
+    "3d": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0,
+        "validation_MAPE": 12.276000984261582
+      },
+      "gpu_utilization": {
+        "fields": [
+          "gpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.2,
+        "validation_MAPE": 12.276000984261582
+      },
+      "cpu_utilization": {
+        "fields": [
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 1.0
+        },
+        "auxiliary_weight": 0.2,
+        "validation_MAPE": 12.276000984261582
+      },
+      "memory_utilization": {
+        "fields": [
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "memory_utilization": 1.0
+        },
+        "auxiliary_weight": 0.2,
+        "validation_MAPE": 12.276000984261582
+      },
+      "gpu_utilization+cpu_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "cpu_utilization": 0.5
+        },
+        "auxiliary_weight": 0.2,
+        "validation_MAPE": 12.276000984261582
+      },
+      "gpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.2,
+        "validation_MAPE": 12.276000984261582
+      },
+      "cpu_utilization+memory_utilization": {
+        "fields": [
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "cpu_utilization": 0.5,
+          "memory_utilization": 0.5
+        },
+        "auxiliary_weight": 0.2,
+        "validation_MAPE": 12.276000984261582
+      },
+      "gpu_utilization+cpu_utilization+memory_utilization": {
+        "fields": [
+          "gpu_utilization",
+          "cpu_utilization",
+          "memory_utilization"
+        ],
+        "field_weights": {
+          "gpu_utilization": 0.3333333333333333,
+          "cpu_utilization": 0.3333333333333333,
+          "memory_utilization": 0.3333333333333333
+        },
+        "auxiliary_weight": 0.2,
+        "validation_MAPE": 12.276000984261582
+      }
+    }
+  },
+  "hdsf_states": {
+    "15min": {
+      "calibration": {
+        "members": [
+          "chronos2",
+          "tirex2"
+        ],
+        "horizon": 1,
+        "foundation": [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "with_local": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "global_weights": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "mix": 1.0,
+        "cv_covered_origins": 767,
+        "cv_mape": 3.169558691047044
+      },
+      "local": "models/hdsf_local_15min.json"
+    },
+    "4h": {
+      "calibration": {
+        "members": [
+          "chronos2",
+          "tirex2"
+        ],
+        "horizon": 16,
+        "foundation": [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "with_local": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "global_weights": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "mix": 1.0,
+        "cv_covered_origins": 752,
+        "cv_mape": 6.373880625895071
+      },
+      "local": "models/hdsf_local_4h.json"
+    },
+    "24h": {
+      "calibration": {
+        "members": [
+          "chronos2",
+          "tirex2"
+        ],
+        "horizon": 96,
+        "foundation": [
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "with_local": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "global_weights": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "mix": 1.0,
+        "cv_covered_origins": 672,
+        "cv_mape": 10.876447565945904
+      },
+      "local": "models/hdsf_local_24h.json"
+    },
+    "3d": {
+      "calibration": {
+        "members": [
+          "chronos2",
+          "tirex2"
+        ],
+        "horizon": 288,
+        "foundation": [
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "with_local": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ],
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "global_weights": [
+          [
+            0.3333333333333333,
+            0.3333333333333333,
+            0.3333333333333333
+          ]
+        ],
+        "mix": 1.0,
+        "cv_covered_origins": 480,
+        "cv_mape": 12.279040475291216
+      },
+      "local": "models/hdsf_local_3d.json"
+    }
+  },
+  "files": {
+    "contract.json": "d56d45be05963079ff0dd2c7babe823db85a50725cc0520742ac9a5f79df2b8d",
+    "requirements-model.txt": "d518d0a6fbe49fc714771832119b7f49ad4bff8232c0b5434f5274ec3512dc4f",
+    "models/aux_15min_cpu_utilization.json": "e77e85ae10f28a97a712594ce3792aa35dcd7e4e2b4486355257bfc5e81d1b72",
+    "models/aux_15min_gpu_utilization.json": "56a2791234fdd342f626a4cfd5e54fc2b26b66c3e13ad9f1002aaee95efdff1c",
+    "models/aux_15min_memory_utilization.json": "8ea0d6dcd501657fbe9717ba7d98f3a85677405277ea5fa8719b5c8f397d0d81",
+    "models/aux_24h_cpu_utilization.json": "d93f654bb9e13d2b31722234c3030945bbace75ea330bbc85d34a20c4238b067",
+    "models/aux_24h_gpu_utilization.json": "db371b8df7dd3d07743453e5e6aabd272279ce099e9ab6327de1726a916e2cef",
+    "models/aux_24h_memory_utilization.json": "c298f7e6a0d5c930b386d826c21b27c78d8daa05390402a8488ec6715eed6e2a",
+    "models/aux_3d_cpu_utilization.json": "7756a6dd31f8d02b28e50d79ba7332980caa45e1589033dfc16d1ef1c3b2ffd2",
+    "models/aux_3d_gpu_utilization.json": "2b21345b0cb203f896273b8250f4b29b50fade5501cedf0dfd8f65b50e285fe2",
+    "models/aux_3d_memory_utilization.json": "9f110951fe56ab0863df800efc811f7e887b44815688fe61c5fdb6273a83f740",
+    "models/aux_4h_cpu_utilization.json": "10a2f76115106193daf173d65ab603a4039a72ba9ef99de6c12dfce067c674b2",
+    "models/aux_4h_gpu_utilization.json": "4eb9b8fdbfba929a5edeca15a20ab048086d6b3c74ea64d6d1a60cc6b9b1af7d",
+    "models/aux_4h_memory_utilization.json": "7c99cb689ee149d1fbb064b9c86bd912878a28379f1182213792da21cf8d9e4a",
+    "models/hdsf_local_15min.json": "239c6d5e45d64e26d3041045018a2a1d8b5f831eeb400cecf33518b01a6daad4",
+    "models/hdsf_local_24h.json": "175c80612d8025e05a1a13801055073ceb3c3678d037733b6a28aa27801d3da6",
+    "models/hdsf_local_3d.json": "f73213adf732c34eed588ba7f0372f5c4de2b86fe807afd001e610f1f596105a",
+    "models/hdsf_local_4h.json": "4095f46a2b1be6edd5d5f447e6678d450cabd52436acaa2a43b740c77fb7d006",
+    "models/main_chronos2.json": "5061c46965df5a3382dd0e92f0794f49f0839ce02b37b79282f517318de349ea",
+    "models/main_tirex2.json": "ef77b7d844fcd90a0d2dae7204a2a3cd4bc8901525f77e85d75ca54e8598a932",
+    "weights/chronos2_dc9f1b73592b/config.json": "ef1143bfdc9c0376d9a056eefca46cb4b1ec3d0ffacd541ff56feb40fb708031",
+    "weights/chronos2_dc9f1b73592b/model.safetensors": "ddcda3c7508bf2528087723e98a20707cc04b7f370ae275a9fd88078ddba4f42",
+    "weights/tirex2_4894fc5cf604/model-config.yaml": "cddbe6d0be4919cb7b0cad747fb19a295264e129d1c0790cf62133b4cb5da727",
+    "weights/tirex2_4894fc5cf604/model.ckpt": "184b160ffbe4c01a26beeba14015ff3507c7497e1f3577114187bbc1d19fcac1"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "dataset_id": "seren_standard_v1",
+  "domain_id": "seren_standard_v1",
+  "label": {
+    "name": "total_power_kw",
+    "unit": "kW",
+    "target_scope": "it",
+    "source_quantity": "cluster_it",
+    "label_origin": "component_sum",
+    "unit_verified": false,
+    "measurement_boundary": "Sum of measured IPMI `Sys_Total_Power` over Seren server nodes that report a valid reading in each 300 s native slot. Offline/missing nodes are excluded from the sum and reduce coverage_ratio; nodes are never zero-filled. This is a Seren cluster IT-side aggregate: it excludes cooling, PDU/transformer losses, lighting and other facility loads, and it is NOT a facility total-meter measurement.",
+    "sampling_semantics": "300 s IPMI per-node samples -> 15-minute interval mean per node -> sum over reporting nodes; interval-start labels on a UTC-naive axis after converting the explicit +08:00 offsets. A slot is `power_valid` when reporting-node coverage >= the 15-minute validity threshold; invalid slots keep NaN, never 0 kW.",
+    "label_type": "acmetrace_seren_cluster_it_derived_kw",
+    "target_kind": "active_power",
+    "target_name": "seren_cluster_it_kw",
+    "unit_inferred_from": "W",
+    "never_facility_power": true,
+    "composition_warning": "Seren cluster IT power is an IT-side aggregate (sum over reporting server nodes). It excludes cooling, PDU/transformer losses, lighting and other facility loads. It is NOT a facility total-meter measurement and must never be reported as facility kW."
+  },
+  "feature_registry": {
+    "gpu_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    },
+    "cpu_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    },
+    "memory_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    }
+  },
+  "source_metadata": {
+    "target": {
+      "label_type": "acmetrace_seren_cluster_it_derived_kw",
+      "label_origin": "component_sum",
+      "target_kind": "active_power",
+      "target_scope": "it",
+      "target_name": "seren_cluster_it_kw",
+      "unit": "kW",
+      "unit_inferred_from": "W",
+      "unit_verified": false,
+      "measurement_boundary": "Sum of measured IPMI `Sys_Total_Power` over Seren server nodes that report a valid reading in each 300 s native slot. Offline/missing nodes are excluded from the sum and reduce coverage_ratio; nodes are never zero-filled. This is a Seren cluster IT-side aggregate: it excludes cooling, PDU/transformer losses, lighting and other facility loads, and it is NOT a facility total-meter measurement.",
+      "sampling_semantics": "300 s IPMI per-node samples -> 15-minute interval mean per node -> sum over reporting nodes; interval-start labels on a UTC-naive axis after converting the explicit +08:00 offsets. A slot is `power_valid` when reporting-node coverage >= the 15-minute validity threshold; invalid slots keep NaN, never 0 kW.",
+      "never_facility_power": true,
+      "composition_warning": "Seren cluster IT power is an IT-side aggregate (sum over reporting server nodes). It excludes cooling, PDU/transformer losses, lighting and other facility loads. It is NOT a facility total-meter measurement and must never be reported as facility kW.",
+      "name": "total_power_kw",
+      "source_quantity": "cluster_it"
+    },
+    "adapter": "acmetrace_prepared_v1",
+    "original_sources": {
+      "training_source/acmetrace_target_power.parquet": "a9bb4ddefb0ef0485bd5e40d78be7776da8855e4ab8de510a39c36d21e912735",
+      "training_source/acmetrace_target_features.parquet": "622bd3c00816f2c5951183c13a766c9bd274aefd750f34a1e42eea10926fc4f8",
+      "training_source/acmetrace_target_metadata.json": "fe47052d01764ad1219eb668a9e4db7788ca0d2a607d00817b2972e642b4064a"
+    },
+    "standard_sha256": "83c943a2dc3f2005e1b1c7902849d7c8b16da52775372c5e65d261ee291d1cc3",
+    "raw_data_rescanned": false
+  }
+}

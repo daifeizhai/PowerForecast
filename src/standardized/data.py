@@ -37,6 +37,7 @@ def validate_target_metadata(label):
         label_origin=LabelOrigin(label.get("label_origin", "component_sum")),
         measurement_boundary=label["measurement_boundary"],
         sampling_semantics=label["sampling_semantics"],
+        synthetic=label.get("synthetic", False),
     )
 
 
