@@ -1,0 +1,160 @@
+{
+  "schema_version": 2,
+  "experiment_type": "standard_power",
+  "model_version": "20261124T104849Z_340fed",
+  "method_path": "model",
+  "frequency": "15min",
+  "input_fields": [
+    "total_power_kw",
+    "gpu_utilization",
+    "cpu_utilization",
+    "memory_utilization"
+  ],
+  "target": {
+    "name": "total_power_kw",
+    "unit": "kW",
+    "target_scope": "it",
+    "source_quantity": "cluster_it",
+    "label_origin": "component_sum",
+    "unit_verified": false,
+    "measurement_boundary": "Sum of measured IPMI `Sys_Total_Power` over Seren server nodes that report a valid reading in each 300 s native slot. Offline/missing nodes are excluded from the sum and reduce coverage_ratio; nodes are never zero-filled. This is a Seren cluster IT-side aggregate: it excludes cooling, PDU/transformer losses, lighting and other facility loads, and it is NOT a facility total-meter measurement.",
+    "sampling_semantics": "300 s IPMI per-node samples -> 15-minute interval mean per node -> sum over reporting nodes; interval-start labels on a UTC-naive axis after converting the explicit +08:00 offsets. A slot is `power_valid` when reporting-node coverage >= the 15-minute validity threshold; invalid slots keep NaN, never 0 kW.",
+    "label_type": "acmetrace_seren_cluster_it_derived_kw",
+    "target_kind": "active_power",
+    "target_name": "seren_cluster_it_kw",
+    "unit_inferred_from": "W",
+    "never_facility_power": true,
+    "composition_warning": "Seren cluster IT power is an IT-side aggregate (sum over reporting server nodes). It excludes cooling, PDU/transformer losses, lighting and other facility loads. It is NOT a facility total-meter measurement and must never be reported as facility kW."
+  },
+  "config": {
+    "experiment_type": "standard_power",
+    "schema_version": 1,
+    "seed": 20261102,
+    "output_root": "results/runs",
+    "dataset_cache": "data/processed/standard",
+    "data": {
+      "path": "data/processed/standard_inputs/seren/power.parquet",
+      "metadata": "data/processed/standard_inputs/seren/metadata.json",
+      "dataset_id": "seren_standard_v1",
+      "timezone": "UTC",
+      "interval": "15min",
+      "min_coverage": 1.0
+    },
+    "protocol": {
+      "train_end": "2023-07-24T00:00:00Z",
+      "validation_end": "2023-08-01T00:00:00Z",
+      "test_end": "2023-08-09T16:00:00Z",
+      "latency_minutes": 15,
+      "train_stride_points": 1,
+      "evaluation_stride_points": 1,
+      "min_history_fraction": 0.8
+    },
+    "context_points": 672,
+    "horizons": {
+      "15min": 1,
+      "4h": 16,
+      "24h": 96,
+      "3d": 288
+    },
+    "mape_threshold_kw": 1.0,
+    "batch_size": 8,
+    "main": {
+      "models": [
+        "chronos2",
+        "tirex2"
+      ],
+      "weights_cache": "training_source/.model-cache",
+      "cpu_threads": 4,
+      "fusion": "hdsf_equal"
+    },
+    "auxiliary": {
+      "weight_grid": [
+        0,
+        0.1,
+        0.25,
+        0.5
+      ],
+      "max_age_slots": 4,
+      "max_training_pairs": 60000,
+      "tree": {
+        "num_leaves": 7,
+        "min_data_in_leaf": 100,
+        "lambda_l2": 20.0,
+        "num_boost_round": 100
+      },
+      "selection": {
+        "mode": "fixed_alpha",
+        "fields": "all_present_equal",
+        "alpha": 0.25,
+        "horizon_overrides": {
+          "15min": 0.25,
+          "4h": 0.25,
+          "24h": 0.15,
+          "3d": 0.2
+        }
+      },
+      "enabled": true
+    },
+    "level_correction": {
+      "enabled": true,
+      "horizons": {
+        "24h": {
+          "kind": "window",
+          "est": "blend",
+          "w": 0.4,
+          "gamma": 0.25
+        },
+        "3d": {
+          "kind": "day",
+          "method": "day_lw_regime",
+          "gate": 0.15,
+          "clip": [
+            0.82,
+            1.22
+          ],
+          "gamma": 0.3
+        }
+      }
+    },
+    "supplemental_training": {
+      "manifest": "data/processed/standard_inputs/seren_nodes_train_20261102/training_pool.json",
+      "stride_points": 16,
+      "min_coverage": 0.8
+    }
+  },
+  "main_models": [
+    "chronos2",
+    "tirex2"
+  ],
+  "main_weights": null,
+  "main_fusion": "hdsf_equal",
+  "files": {
+    "metadata.json": "dcf5e182be273b6173c49e68b993b7a462b613047fe81c768f7d6dbf79515ae8",
+    "model/contract.json": "d56d45be05963079ff0dd2c7babe823db85a50725cc0520742ac9a5f79df2b8d",
+    "model/model.json": "814eb9feaaf9bb8109ed6f9cb83d2ea59970605f6e4ee768ecce710ea8bda6da",
+    "model/requirements-model.txt": "d518d0a6fbe49fc714771832119b7f49ad4bff8232c0b5434f5274ec3512dc4f",
+    "model/sealed.json": "2015d0c2c9cf3d3547975a4b3b9edb9c9e1a8974c1a36de224e68e4212812e2b",
+    "model/models/aux_15min_cpu_utilization.json": "e77e85ae10f28a97a712594ce3792aa35dcd7e4e2b4486355257bfc5e81d1b72",
+    "model/models/aux_15min_gpu_utilization.json": "56a2791234fdd342f626a4cfd5e54fc2b26b66c3e13ad9f1002aaee95efdff1c",
+    "model/models/aux_15min_memory_utilization.json": "8ea0d6dcd501657fbe9717ba7d98f3a85677405277ea5fa8719b5c8f397d0d81",
+    "model/models/aux_24h_cpu_utilization.json": "d93f654bb9e13d2b31722234c3030945bbace75ea330bbc85d34a20c4238b067",
+    "model/models/aux_24h_gpu_utilization.json": "db371b8df7dd3d07743453e5e6aabd272279ce099e9ab6327de1726a916e2cef",
+    "model/models/aux_24h_memory_utilization.json": "c298f7e6a0d5c930b386d826c21b27c78d8daa05390402a8488ec6715eed6e2a",
+    "model/models/aux_3d_cpu_utilization.json": "7756a6dd31f8d02b28e50d79ba7332980caa45e1589033dfc16d1ef1c3b2ffd2",
+    "model/models/aux_3d_gpu_utilization.json": "2b21345b0cb203f896273b8250f4b29b50fade5501cedf0dfd8f65b50e285fe2",
+    "model/models/aux_3d_memory_utilization.json": "9f110951fe56ab0863df800efc811f7e887b44815688fe61c5fdb6273a83f740",
+    "model/models/aux_4h_cpu_utilization.json": "10a2f76115106193daf173d65ab603a4039a72ba9ef99de6c12dfce067c674b2",
+    "model/models/aux_4h_gpu_utilization.json": "4eb9b8fdbfba929a5edeca15a20ab048086d6b3c74ea64d6d1a60cc6b9b1af7d",
+    "model/models/aux_4h_memory_utilization.json": "7c99cb689ee149d1fbb064b9c86bd912878a28379f1182213792da21cf8d9e4a",
+    "model/models/hdsf_local_15min.json": "239c6d5e45d64e26d3041045018a2a1d8b5f831eeb400cecf33518b01a6daad4",
+    "model/models/hdsf_local_24h.json": "175c80612d8025e05a1a13801055073ceb3c3678d037733b6a28aa27801d3da6",
+    "model/models/hdsf_local_3d.json": "f73213adf732c34eed588ba7f0372f5c4de2b86fe807afd001e610f1f596105a",
+    "model/models/hdsf_local_4h.json": "4095f46a2b1be6edd5d5f447e6678d450cabd52436acaa2a43b740c77fb7d006",
+    "model/models/main_chronos2.json": "5061c46965df5a3382dd0e92f0794f49f0839ce02b37b79282f517318de349ea",
+    "model/models/main_tirex2.json": "ef77b7d844fcd90a0d2dae7204a2a3cd4bc8901525f77e85d75ca54e8598a932",
+    "model/weights/chronos2_dc9f1b73592b/config.json": "ef1143bfdc9c0376d9a056eefca46cb4b1ec3d0ffacd541ff56feb40fb708031",
+    "model/weights/chronos2_dc9f1b73592b/model.safetensors": "ddcda3c7508bf2528087723e98a20707cc04b7f370ae275a9fd88078ddba4f42",
+    "model/weights/tirex2_4894fc5cf604/model-config.yaml": "cddbe6d0be4919cb7b0cad747fb19a295264e129d1c0790cf62133b4cb5da727",
+    "model/weights/tirex2_4894fc5cf604/model.ckpt": "184b160ffbe4c01a26beeba14015ff3507c7497e1f3577114187bbc1d19fcac1"
+  }
+}

@@ -1,0 +1,13 @@
+# Direct dependencies for the Windows x64 CPU release.
+torch==2.8.0+cpu
+numpy==2.3.3
+pandas==2.3.3
+pyarrow==24.0.0
+PyYAML==6.0.3
+scipy==1.15.3
+lightgbm==4.6.0
+chronos-forecasting==2.3.2
+tirex-2==0.3.0
+transformers==4.57.6
+accelerate==1.15.0
+triton-windows==3.4.0.post21

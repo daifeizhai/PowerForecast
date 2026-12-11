@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "kind": "power_forecaster",
+  "config": {
+    "context_points": 672,
+    "horizons": [
+      "15min",
+      "4h",
+      "24h",
+      "3d"
+    ],
+    "main_models": [
+      "multiscale_wave"
+    ],
+    "weights_cache": "models/cache",
+    "checkpoints": {},
+    "cpu_threads": 4,
+    "batch_size": 64,
+    "seed": 20261102,
+    "mape_threshold_kw": 1.0,
+    "min_history_fraction": 0.8,
+    "auxiliary": {},
+    "main_fusion": "equal",
+    "level_correction": {}
+  },
+  "model_version": "seren-short-wave-94fce92ddab1",
+  "main_states": {
+    "multiscale_wave": "models/main_multiscale_wave.json"
+  },
+  "main_weights": {
+    "multiscale_wave": 1.0
+  },
+  "auxiliary_states": {},
+  "policies": {
+    "15min": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0
+      }
+    },
+    "4h": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0
+      }
+    },
+    "24h": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0
+      }
+    },
+    "3d": {
+      "power_only": {
+        "fields": [],
+        "field_weights": {},
+        "auxiliary_weight": 0.0
+      }
+    }
+  },
+  "files": {
+    "contract.json": "828d0a87b422ad0e44fd477ce7c55ff04c636407341e45402190a9cdd745bcce",
+    "requirements-model.txt": "5f7ce5c4b273872b620b1f0702b559f91666bd545479d1a7e6b9f912aa63d73f",
+    "models/main_multiscale_wave.json": "3a7ee051978303117edce210876d04a9504a3eb8cc51fd55af0f32fe51c939e5"
+  }
+}
