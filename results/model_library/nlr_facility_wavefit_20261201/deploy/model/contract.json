@@ -1,0 +1,35 @@
+{
+  "contract_version": 1,
+  "unit": "kW",
+  "frequency": "15min",
+  "required_field": "total_power_kw",
+  "optional_fields": [
+    "gpu_utilization",
+    "cpu_utilization",
+    "memory_utilization"
+  ],
+  "context_points": 672,
+  "horizons": {
+    "15min": 1,
+    "4h": 16,
+    "24h": 96,
+    "3d": 288
+  },
+  "main_models": [
+    "multiscale_wave"
+  ],
+  "main_fusion": "equal",
+  "main_weights": {
+    "multiscale_wave": 1.0
+  },
+  "level_correction": {},
+  "hdsf_calibration": {},
+  "auxiliary_fields": {},
+  "postprocess": "nonnegative clipping",
+  "model_version": "multiscale-wave-33666fb51ba9",
+  "runtime_requirements": [
+    "numpy>=2,<3",
+    "pandas>=2.2,<3",
+    "PyYAML>=6,<7"
+  ]
+}

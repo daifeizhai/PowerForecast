@@ -16,6 +16,14 @@ def verify_bundle(path):
         file = (root / relative).resolve()
         if root not in file.parents or not file.is_file() or sha256_file(file) != expected:
             raise ContractError(f"模型包文件缺失、越界或哈希不一致：{relative}")
+    if record.get("hybrid"):
+        for key in ("base", "shape"):
+            if key not in record["hybrid"]:
+                raise ContractError("hybrid 包必须给出 base 与 shape。")
+            verify_bundle(record["hybrid"][key])
+        if "metadata.json" not in record["files"]:
+            raise ContractError("元数据未受哈希保护。")
+        return record
     if record["schema_version"] == 1:
         states = list(record["main_states"].values()) + [
             state for entries in record["auxiliary_states"].values() for state in entries.values()

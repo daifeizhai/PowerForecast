@@ -13,7 +13,7 @@ from src.data.contracts import (ContractError, ForecastInputs, LabelOrigin, Targ
 STEP_NS = 900_000_000_000
 FEATURES = ("gpu_utilization", "cpu_utilization", "memory_utilization")
 HORIZONS = {"15min": 1, "4h": 16, "24h": 96, "3d": 288}
-SUPPORTED_BACKBONES = ("chronos2", "tirex2", "timesfm", "persistence", "seasonal")
+SUPPORTED_BACKBONES = ("chronos2", "tirex2", "timesfm", "persistence", "seasonal", "functional_wave", "multiscale_wave")
 
 
 def freeze(value):

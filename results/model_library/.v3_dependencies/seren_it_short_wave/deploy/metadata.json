@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "dataset_id": "seren_it_short_wave",
+  "domain_id": "seren_it_multiscale",
+  "label": {
+    "name": "total_power_kw",
+    "unit": "kW",
+    "target_scope": "it",
+    "source_quantity": "cluster_it",
+    "label_origin": "component_sum",
+    "unit_verified": false,
+    "measurement_boundary": "Sum of measured IPMI `Sys_Total_Power` over Seren server nodes that report a valid reading in each 300 s native slot. Offline/missing nodes are excluded from the sum and reduce coverage_ratio; nodes are never zero-filled. This is a Seren cluster IT-side aggregate: it excludes cooling, PDU/transformer losses, lighting and other facility loads, and it is NOT a facility total-meter measurement.",
+    "sampling_semantics": "300 s IPMI per-node samples -> 15-minute interval mean per node -> sum over reporting nodes; interval-start labels on a UTC-naive axis after converting the explicit +08:00 offsets. A slot is `power_valid` when reporting-node coverage >= the 15-minute validity threshold; invalid slots keep NaN, never 0 kW.",
+    "label_type": "acmetrace_seren_cluster_it_derived_kw",
+    "target_kind": "active_power",
+    "target_name": "seren_cluster_it_kw",
+    "unit_inferred_from": "W",
+    "never_facility_power": true,
+    "composition_warning": "Seren cluster IT power is an IT-side aggregate (sum over reporting server nodes). It excludes cooling, PDU/transformer losses, lighting and other facility loads. It is NOT a facility total-meter measurement and must never be reported as facility kW."
+  },
+  "feature_registry": {
+    "gpu_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    },
+    "cpu_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    },
+    "memory_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    }
+  },
+  "source_metadata": {},
+  "selection_sha256": "94fce92ddab10b0afd9141e72593ea2b4970b91f3a09d02519f6d70e2d165739",
+  "experimental": true,
+  "refined_horizons": [
+    "16",
+    "96"
+  ]
+}

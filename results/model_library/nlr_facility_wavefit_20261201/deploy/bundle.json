@@ -1,0 +1,135 @@
+{
+  "schema_version": 2,
+  "experiment_type": "standard_power",
+  "model_version": "multiscale-wave-33666fb51ba9",
+  "method_path": "model",
+  "frequency": "15min",
+  "input_fields": [
+    "total_power_kw"
+  ],
+  "target": {
+    "name": "total_power_kw",
+    "unit": "kW",
+    "target_scope": "facility",
+    "source_quantity": "facility_power_kw",
+    "label_origin": "component_sum",
+    "unit_verified": true,
+    "measurement_boundary": "Sum of IT, cooling, HVAC, plugs/lights and pumps",
+    "sampling_semantics": "Mean active power over [timestamp, timestamp + 15min)"
+  },
+  "config": {
+    "experiment_type": "standard_power",
+    "schema_version": 1,
+    "seed": 20261102,
+    "output_root": "training_source/multisite_waveform_training_20261201",
+    "dataset_cache": "training_source/.multiscale-cache",
+    "data": {
+      "path": "training_source/input_15min.csv",
+      "dataset_id": "nlr_facility_wavefit_20261201",
+      "interval": "15min",
+      "timezone": "UTC",
+      "min_coverage": 1.0
+    },
+    "protocol": {
+      "train_end": "2025-08-05T08:00:00+08:00",
+      "validation_end": "2025-08-13T08:00:00+08:00",
+      "test_end": "2025-08-29T08:00:00+08:00",
+      "latency_minutes": 15,
+      "train_stride_points": 4,
+      "evaluation_stride_points": 16,
+      "min_history_fraction": 0.8
+    },
+    "context_points": 672,
+    "horizons": {
+      "15min": 1,
+      "4h": 16,
+      "24h": 96,
+      "3d": 288
+    },
+    "mape_threshold_kw": 1.0,
+    "batch_size": 8,
+    "main": {
+      "models": [
+        "chronos2",
+        "tirex2"
+      ],
+      "weights_cache": "training_source/model-cache",
+      "cpu_threads": 4,
+      "fusion": "hdsf_equal"
+    },
+    "auxiliary": {
+      "weight_grid": [
+        0,
+        0.1,
+        0.25,
+        0.5
+      ],
+      "max_age_slots": 4,
+      "max_training_pairs": 60000,
+      "tree": {
+        "num_leaves": 7,
+        "min_data_in_leaf": 100,
+        "lambda_l2": 20.0,
+        "num_boost_round": 100
+      },
+      "selection": {
+        "mode": "fixed_alpha",
+        "fields": "all_present_equal",
+        "alpha": 0.25,
+        "horizon_overrides": {
+          "15min": 0.25,
+          "4h": 0.25,
+          "24h": 0.15,
+          "3d": 0.2
+        }
+      },
+      "enabled": true
+    },
+    "level_correction": {
+      "enabled": true,
+      "horizons": {
+        "24h": {
+          "kind": "window",
+          "est": "blend",
+          "w": 0.4,
+          "gamma": 0.25
+        },
+        "3d": {
+          "kind": "day",
+          "method": "day_lw_regime",
+          "gate": 0.15,
+          "clip": [
+            0.82,
+            1.22
+          ],
+          "gamma": 0.3
+        }
+      }
+    },
+    "target": {
+      "name": "total_power_kw",
+      "unit": "kW",
+      "target_scope": "facility",
+      "label_origin": "component_sum",
+      "unit_verified": true,
+      "source_quantity": "facility_power_kw",
+      "measurement_boundary": "Sum of IT, cooling, HVAC, plugs/lights and pumps"
+    },
+    "waveform_mape_budget_pp": 0.2
+  },
+  "main_models": [
+    "multiscale_wave"
+  ],
+  "main_weights": {
+    "multiscale_wave": 1.0
+  },
+  "main_fusion": "equal",
+  "files": {
+    "metadata.json": "73e4d698af0e93a6b016307d05ff6eb6be39af52ca30e4b677f2d38c7045c39c",
+    "model/contract.json": "60c7a6bb1247796cd808ff1d0a2e6ee42be1550c12478449b2ad90dc4a649d58",
+    "model/model.json": "48d7e64adcc2c228540acc0c74663dd8a5b5017f3292354426edbd05c95e14c5",
+    "model/requirements-model.txt": "5f7ce5c4b273872b620b1f0702b559f91666bd545479d1a7e6b9f912aa63d73f",
+    "model/sealed.json": "a4017a4bda76d6bfcba3659d0260554a38f65bf3c68c996879c5569e658441bd",
+    "model/models/main_multiscale_wave.json": "84d7eec761966348aa78c614b61d12a8505607df33fa75a1def2de73d052799e"
+  }
+}

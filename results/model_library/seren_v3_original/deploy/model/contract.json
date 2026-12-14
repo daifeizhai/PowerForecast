@@ -1,0 +1,269 @@
+{
+  "contract_version": 1,
+  "unit": "kW",
+  "frequency": "15min",
+  "required_field": "total_power_kw",
+  "optional_fields": [
+    "gpu_utilization",
+    "cpu_utilization",
+    "memory_utilization"
+  ],
+  "context_points": 672,
+  "horizons": {
+    "15min": 1,
+    "4h": 16,
+    "24h": 96,
+    "3d": 288
+  },
+  "main_models": [
+    "chronos2",
+    "tirex2"
+  ],
+  "main_fusion": "hdsf_equal",
+  "main_weights": null,
+  "level_correction": {
+    "24h": {
+      "kind": "window",
+      "method": "day_lw_regime",
+      "est": "blend",
+      "w": 0.4,
+      "days": 7.0,
+      "halflife_days": 5.0,
+      "damp": 1.0,
+      "gate": 0.1,
+      "clip": [
+        0.82,
+        1.22
+      ],
+      "min_valid_fraction": 0.6,
+      "gamma": 0.25
+    },
+    "3d": {
+      "kind": "day",
+      "method": "day_lw_regime",
+      "est": "blend",
+      "w": 0.5,
+      "days": 7.0,
+      "halflife_days": 5.0,
+      "damp": 1.0,
+      "gate": 0.15,
+      "clip": [
+        0.82,
+        1.22
+      ],
+      "min_valid_fraction": 0.6,
+      "gamma": 0.3
+    }
+  },
+  "hdsf_calibration": {
+    "15min": {
+      "members": [
+        "chronos2",
+        "tirex2"
+      ],
+      "horizon": 1,
+      "foundation": [
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      "with_local": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "global_weights": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "mix": 1.0,
+      "cv_covered_origins": 767,
+      "cv_mape": 3.169558691047044
+    },
+    "4h": {
+      "members": [
+        "chronos2",
+        "tirex2"
+      ],
+      "horizon": 16,
+      "foundation": [
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      "with_local": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "global_weights": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "mix": 1.0,
+      "cv_covered_origins": 752,
+      "cv_mape": 6.373880625895071
+    },
+    "24h": {
+      "members": [
+        "chronos2",
+        "tirex2"
+      ],
+      "horizon": 96,
+      "foundation": [
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      "with_local": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "global_weights": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "mix": 1.0,
+      "cv_covered_origins": 672,
+      "cv_mape": 10.876447565945904
+    },
+    "3d": {
+      "members": [
+        "chronos2",
+        "tirex2"
+      ],
+      "horizon": 288,
+      "foundation": [
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.5,
+          0.5
+        ],
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      "with_local": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "global_weights": [
+        [
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
+        ]
+      ],
+      "mix": 1.0,
+      "cv_covered_origins": 480,
+      "cv_mape": 12.279040475291216
+    }
+  },
+  "auxiliary_fields": {
+    "15min": [
+      "gpu_utilization",
+      "cpu_utilization",
+      "memory_utilization"
+    ],
+    "4h": [
+      "gpu_utilization",
+      "cpu_utilization",
+      "memory_utilization"
+    ],
+    "24h": [
+      "gpu_utilization",
+      "cpu_utilization",
+      "memory_utilization"
+    ],
+    "3d": [
+      "gpu_utilization",
+      "cpu_utilization",
+      "memory_utilization"
+    ]
+  },
+  "postprocess": "nonnegative clipping",
+  "model_version": "20261124T104849Z_340fed",
+  "runtime_requirements": [
+    "numpy>=2,<3",
+    "pandas>=2.2,<3",
+    "PyYAML>=6,<7",
+    "lightgbm>=4.5,<5",
+    "torch>=2.8,<3",
+    "chronos-forecasting>=2.3,<2.4",
+    "transformers>=4.57,<5",
+    "accelerate>=1,<2",
+    "tirex-2==0.3.0"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "dataset_id": "nlr_facility_wavefit_20261201",
+  "domain_id": "nlr_facility_wavefit_20261201",
+  "label": {
+    "name": "total_power_kw",
+    "unit": "kW",
+    "target_scope": "facility",
+    "source_quantity": "facility_power_kw",
+    "label_origin": "component_sum",
+    "unit_verified": true,
+    "measurement_boundary": "Sum of IT, cooling, HVAC, plugs/lights and pumps",
+    "sampling_semantics": "Mean active power over [timestamp, timestamp + 15min)"
+  },
+  "feature_registry": {
+    "gpu_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    },
+    "cpu_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    },
+    "memory_utilization": {
+      "unit": "percent",
+      "min": 0,
+      "max": 100
+    }
+  },
+  "source_metadata": {},
+  "selection_sha256": "ee3dfe57a3c30222d9e16b51a7b0837fa8b3a4d15feec990281b28f99a222657",
+  "experimental": true
+}

@@ -46,6 +46,8 @@ def main(argv=None):
         if name == "serve":
             p.add_argument("--host", default="127.0.0.1")
             p.add_argument("--port", type=int, default=8000)
+            p.add_argument("--model-root", action="append", default=[], help="额外的本地模型目录，可重复指定")
+            p.add_argument("--expected-default-version", help="固定默认版本；缺包时保留网页入口等待安装")
         if name == "export":
             p.add_argument("--output", default="exports/standard_backend")
     commands.add_parser("schema")
@@ -80,7 +82,9 @@ def main(argv=None):
             from src.standardized.data import protect_output
             bundle = latest_run() / "deploy" if args.bundle == "latest" else resolve_path(args.bundle)
             if args.command == "serve":
-                server = create_server(bundle, args.host, args.port)
+                server = create_server(bundle, args.host, args.port,
+                                       model_roots=("results/runs", "results/model_library", *args.model_root),
+                                       expected_default_version=args.expected_default_version)
                 print(f"标准后端 http://{args.host}:{server.server_address[1]}", flush=True)
                 try:
                     server.serve_forever()

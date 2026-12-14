@@ -1,0 +1,11 @@
+{
+  "kind": "tirex2",
+  "checkpoint": "weights/tirex2_4894fc5cf604",
+  "features": [],
+  "max_horizon": 288,
+  "jobs": 4,
+  "context_points": 672,
+  "use_past_covariates": false,
+  "inference_options": {},
+  "prediction_policy": "frozen maximum-horizon forecast, return requested prefix"
+}

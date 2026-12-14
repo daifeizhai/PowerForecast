@@ -248,6 +248,12 @@ def restore_model(state: dict):
     kind = state["kind"]
     if kind in ("persistence", "seasonal"): return ProfileModel(kind)
     if kind in ("lightgbm", "jump_expert"): return TreeModel.from_state(state)
+    if kind == "multiscale_wave":
+        from src.prediction.multiscale_wave import MultiscaleWaveModel
+        return MultiscaleWaveModel(state["blocks"], state.get("short_heads"), state.get("wave_weights"))
+    if kind == "functional_wave":
+        from src.prediction.functional_wave import FunctionalWaveModel
+        return FunctionalWaveModel(state["coefficient"], state["horizon"], state["mix"])
     if kind in ("chronos2", "tirex2", "timesfm"):
         return FoundationModel(kind, checkpoint=state["checkpoint"], features=state["features"], max_horizon=state["max_horizon"], jobs=state["jobs"], context_points=state.get("context_points"),
                                use_past_covariates=state.get("use_past_covariates", kind != "tirex2"),

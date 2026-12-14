@@ -32,3 +32,16 @@ results/*
 NLR_Dataset/
 exports/
 .gpu-venv/
+
+# Published V3 deployment manifests and small model state.
+!/results/model_library/
+/results/model_library/*
+!/results/model_library/.v3_dependencies/
+/results/model_library/.v3_dependencies/*
+!/results/model_library/.v3_dependencies/seren_it_short_wave/
+!/results/model_library/seren_it_v3_fitted_wave/
+!/results/model_library/seren_v3_original/
+!/results/model_library/nlr_facility_wavefit_20261201/
+/results/model_library/**/*.safetensors
+/results/model_library/**/*.ckpt
+/results/model_library/**/*.part

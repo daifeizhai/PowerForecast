@@ -44,6 +44,8 @@ class MainPrediction:
 def create_backbone(kind, config):
     if kind in ('persistence', 'seasonal'):
         return ProfileModel(kind)
+    if kind in ('functional_wave','multiscale_wave'):
+        raise ContractError('函数波形模型需要加载已训练的部署包。')
     return FoundationModel(kind, checkpoint=config.checkpoints.get(kind), weights_cache=config.weights_cache,
                            features=(), max_horizon=config.maximum_horizon, context_points=config.context_points,
                            use_past_covariates=False, jobs=config.cpu_threads)
@@ -180,9 +182,15 @@ class PowerForecaster:
             for field in FEATURES:
                 quality[field] = np.where(good, quality[field], 0.)
             answers = {}
+            multiscale = self._main.get("multiscale_wave") if self.config.main_models==("multiscale_wave",) else None
             for name in requested:
                 h = HORIZONS[name]
                 primary = main[:, :h]
+                refined = None
+                if cached is not None and multiscale is not None and h in multiscale.short_heads:
+                    refined = self._run(multiscale, good_inputs, h)
+                    primary = primary.copy()
+                    primary[good] = refined
                 fusion_details = {}
                 if self.config.main_fusion != 'equal' and cached is not None:
                     fused, fusion_details = self._predict_hdsf(name, good_inputs, cached, diagnostics)
@@ -203,6 +211,8 @@ class PowerForecaster:
                     if len(cached.components) > 2:
                         for pair in combinations(cached.components, 2):
                             components['mean_' + '_'.join(pair)] = (cached.components[pair[0]][:, :h] + cached.components[pair[1]][:, :h]) / 2
+                    if refined is not None:
+                        components["multiscale_wave"] = refined
                     components.update(fusion_details)
                     components['main_power'] = primary
                     if name in self._level:
