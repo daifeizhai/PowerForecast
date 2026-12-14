@@ -7,7 +7,7 @@ pytest-of-*/
 build/
 dist/
 .ipynb_checkpoints/
-
+/paper
 # Local pip/session scratch directories created by restricted Windows shells
 # (the harness cannot use the normal TEMP path, so pip falls back to the CWD).
 pip-build-env-*/
